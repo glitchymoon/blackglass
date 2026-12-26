@@ -1,0 +1,72 @@
+[project]
+name = "workspace-root"
+version = "0.1.0"
+description = "uv workspace root; the code lives in broker, vault and contracts"
+license = "Apache-2.0"
+requires-python = "==3.12.*"
+dependencies = ["broker", "contracts", "vault"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18",
+    "pyright[nodejs]>=1.1.414",
+    "pytest>=9.2",
+    "ruff>=0.17.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["broker", "contracts", "vault"]
+
+[tool.uv.sources]
+broker = { workspace = true }
+contracts = { workspace = true }
+vault = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+src = ["broker/src", "contracts/src", "scripts", "vault/src"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "SIM", "C4", "PT", "PTH", "RUF",
+    "ASYNC", # blocking calls inside async functions
+    "FAST",  # FastAPI mistakes, such as dependencies without Annotated
+    "S",     # security
+    "LOG", "G", "T20", # logging hygiene, no print
+    "D",     # docstrings, Google convention
+    "ERA",   # commented-out code
+    "TD",    # TODO format
+]
+ignore = [
+    # Module, package, method and __init__ docstrings would mostly restate names.
+    "D100", "D102", "D104", "D105", "D107",
+    # An owner `TODO(name):` or `TODO(#12):` is enough; no separate issue link line.
+    "TD003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Route handlers and contract models are published in OpenAPI, so only they must have docstrings.
+"!{broker/src/broker/routers,vault/src/vault/routers,contracts/src/contracts}/**" = ["D101", "D103"]
+"scripts/**" = ["S603", "S607", "T201"]
+"tests/**" = ["S101", "S603", "S607"]
+# A route docstring needs a real form feed (`\f`) to cut off what OpenAPI publishes.
+"**/routers/*.py" = ["D301"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.pyright]
+include = ["broker", "contracts", "scripts", "tests", "vault"]
+extraPaths = ["broker/src", "contracts/src", "scripts", "vault/src"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
+filterwarnings = ["error"]
