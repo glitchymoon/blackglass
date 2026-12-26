@@ -80,6 +80,16 @@ def change_env(worktree: Path) -> None:
     (worktree / ".env").write_text("FAKE=2\n")
 
 
+def hide_edit(worktree: Path) -> None:
+    git(worktree, "update-index", "--assume-unchanged", "file.txt")
+    modify(worktree)
+
+
+def skip_edit(worktree: Path) -> None:
+    git(worktree, "update-index", "--skip-worktree", "file.txt")
+    modify(worktree)
+
+
 def lock(worktree: Path) -> None:
     git(worktree, "worktree", "lock", str(worktree))
 
@@ -89,7 +99,18 @@ def detach(worktree: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "make_unsafe", [modify, add_untracked, commit_in, add_ignored, change_env, lock, detach]
+    "make_unsafe",
+    [
+        modify,
+        hide_edit,
+        skip_edit,
+        add_untracked,
+        commit_in,
+        add_ignored,
+        change_env,
+        lock,
+        detach,
+    ],
 )
 def test_keeps_worktree_that_holds_work(repo: Path, make_unsafe: Callable[[Path], None]) -> None:
     worktree = add_worktree(repo, "busy")
@@ -133,7 +154,17 @@ def test_keeps_commits_made_after_the_squash_merge(
     assert worktree.exists()
 
 
-def test_keeps_worktree_outside_the_claude_directory(repo: Path) -> None:
+def test_removes_finished_t3_worktree(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(repo.parent))
+    worktree = repo.parent / ".t3" / "worktrees" / "repo" / "part-1-abc"
+    git(repo, "worktree", "add", "-b", "part-1", str(worktree))
+
+    wt_clean.clean(repo, assume_yes=True)
+
+    assert not worktree.exists()
+
+
+def test_keeps_worktree_outside_the_agent_directories(repo: Path) -> None:
     elsewhere = repo.parent / "elsewhere"
     git(repo, "worktree", "add", "-b", "other", str(elsewhere))
 
@@ -148,6 +179,20 @@ def test_keeps_the_worktree_it_runs_from(repo: Path) -> None:
     wt_clean.clean(worktree, assume_yes=True)
 
     assert worktree.exists()
+
+
+def test_keeps_the_worktree_it_runs_from_after_its_folder_moved(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(repo.parent))
+    home = repo.parent / ".t3" / "worktrees"
+    git(repo, "worktree", "add", "-b", "part-1", str(home / "repo" / "part-1"))
+    home.rename(repo.parent / "moved")
+    home.symlink_to(repo.parent / "moved")
+
+    wt_clean.clean(home / "repo" / "part-1", assume_yes=True)
+
+    assert (home / "repo" / "part-1").exists()
 
 
 def test_lists_before_asking_and_removes_nothing_without_a_yes(
