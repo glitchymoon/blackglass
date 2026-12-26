@@ -15,6 +15,8 @@ from broker.vaults.settings import VaultSettings
 PREFIX: Final = "bg-v-s-"
 VAULT_NAME: Final = re.compile(r"bg-v-s-[0-9a-f]{16}")
 REQUEST_TIMEOUT: Final = 10.0
+# Forking and starting answer only when they are done.
+_SLOW_REQUEST_TIMEOUT: Final = 45.0
 _ROOT: Final = "/v1/sprites"
 _DENY_ALL: Final = [{"domain": "*", "action": "deny"}]
 _PUBLIC_URL: Final = re.compile(r"https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.sprites\.app/?")
@@ -177,11 +179,12 @@ class Sprites:
             if not isinstance(entries, list):
                 raise VaultLifecycleError("Sprites returned an unreadable inventory.")
             for entry in cast(list[object], entries):
-                if not isinstance(entry, dict):
-                    continue
-                record = cast(JsonObject, entry)
+                record = cast(JsonObject, entry) if isinstance(entry, dict) else {}
                 name = record.get("name")
-                if isinstance(name, str) and VAULT_NAME.fullmatch(name):
+                if not isinstance(name, str):
+                    # Skipping it could overlook a vault that is still running.
+                    raise VaultLifecycleError("Sprites returned an unreadable inventory.")
+                if VAULT_NAME.fullmatch(name):
                     result[name] = _created_at(record.get("created_at"))
             cursor = page.get("next_continuation_token")
             if cursor is None and page.get("has_more") is not True:
@@ -194,7 +197,7 @@ class Sprites:
     async def _event(
         self, method: str, path: str, body: JsonObject, terminal: frozenset[str]
     ) -> None:
-        response = await self._request(method, path, body=body)
+        response = await self._request(method, path, body=body, seconds=_SLOW_REQUEST_TIMEOUT)
         try:
             events = [_decode(line) for line in response.content.splitlines() if line.strip()]
             if events and any(events[-1].get("type") == event for event in terminal):
@@ -222,19 +225,20 @@ class Sprites:
         body: JsonObject | None = None,
         params: dict[str, str] | None = None,
         allowed: tuple[int, ...] = (200,),
+        seconds: float = REQUEST_TIMEOUT,
     ) -> httpx2.Response:
         authorization = f"Bearer {self._settings.fly_token.get_secret_value()}"
         response = None
         try:
             with quiet_http():
                 async with (
-                    asyncio.timeout(REQUEST_TIMEOUT),
+                    asyncio.timeout(seconds),
                     httpx2.AsyncClient(
                         base_url="https://api.sprites.dev",
                         transport=self._transport,
                         follow_redirects=False,
                         trust_env=False,
-                        timeout=REQUEST_TIMEOUT,
+                        timeout=seconds,
                         headers={
                             "Authorization": authorization,
                             "Sprites-Api-Version": "2026-12-01",

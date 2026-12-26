@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import traceback
+from pathlib import Path
 from uuid import UUID
 
 import httpx2
@@ -342,3 +343,60 @@ def test_http_details_are_absent_from_logs_repr_and_errors(
     evidence.append(caplog.text)
     for sensitive in (FLY_AUTH, VAULT_AUTH, ORIGIN, BODY, f"https://api.sprites.dev{ROOT}"):
         assert sensitive not in "".join(evidence)
+
+
+def test_settings_come_from_the_env_file_next_to_others(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text(
+        f"BROKER_BOX_FOLDER_ID=1\nBROKER_VAULTS_FLY_TOKEN={FLY_AUTH}\n"
+        "BROKER_VAULTS_SERVICE_ARGV='[\"serve\"]'\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    settings = VaultSettings.model_validate({})
+
+    assert settings.fly_token.get_secret_value() == FLY_AUTH
+
+
+def test_destroy_leaves_a_slow_deletion_to_the_watcher() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.manager.create(SID)
+        h.fly.delayed_deletes = 1
+
+        await h.manager.destroy(SID)
+        assert NAME in h.fly.records
+
+        await h.watcher.sweep()
+        assert not h.fly.records
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("entry", ["text", {}, {"name": 5}])
+def test_an_unreadable_inventory_stops_startup(entry: object) -> None:
+    async def scenario() -> None:
+        h = Harness()
+
+        async def reply(op: str, _: httpx2.Request, response: httpx2.Response) -> httpx2.Response:
+            return httpx2.Response(200, json={"sprites": [entry]}) if op == "list" else response
+
+        h.fly.hook = reply
+        with pytest.raises(VaultLifecycleError):
+            await h.manager.startup()
+
+    asyncio.run(scenario())
+
+
+def test_slow_steps_get_more_time_than_reads() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.manager.create(SID)
+        limits = {op: request.extensions["timeout"]["read"] for op, request in h.fly.requests}
+        assert limits["fork"] == limits["start"] == 45
+        assert limits["rules"] == limits["list"] == 10
+
+    asyncio.run(scenario())

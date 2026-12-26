@@ -210,8 +210,8 @@ class SpriteVaultManager:
             allocation = self.fleet.allocations.get(name)
             if allocation is not None and allocation.session_id != session_id:
                 raise VaultLifecycleError("That vault name belongs to another session.")
-            if not await self.fleet.delete(name):
-                raise VaultLifecycleError("Sprites is still deleting the vault.")
+            # Sprites may still be deleting it. The watcher asks again until it is gone.
+            await self.fleet.delete(name)
 
 
 async def _bounded[T](operation: Awaitable[T]) -> T:
