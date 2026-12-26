@@ -10,9 +10,11 @@ approved. This repository is an early scaffold: the apps only answer `GET /healt
 | `broker/` | MCP endpoint, login, file fetch, vault lifecycle. Never opens document text. |
 | `vault/` | Sealed, one per session. Detects and masks, serves review, restores names. |
 | `contracts/` | The only code both import: the API contract. |
-| `policies/`, `demo/`, `docs/` | Empty for now. |
+| `docs/contract.md` | API rules, status flow, and who owns which files. Read it first. |
+| `demo/` | The made-up sample all tests use. |
+| `policies/` | Empty for now. |
 | `scripts/` | Dev server, worktree cleanup, push guard. |
-| `tests/` | All tests, one folder per package, plus the boundary test. |
+| `tests/` | All tests, one folder per package. `tests/fakes/` stands in for either side. |
 
 A uv workspace: each of the first three is its own package with its own dependencies, sharing
 one lockfile. Add a dependency with `uv add --package <name> <dependency>`.

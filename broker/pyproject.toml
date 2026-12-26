@@ -7,8 +7,13 @@ requires-python = "==3.12.*"
 dependencies = [
     "contracts",
     "fastapi>=0.168",
+    "httpx2>=2.18.2",
+    "jinja2>=3.1.6",
+    "mcp>=2.4.1",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
+    "pyjwt[crypto]>=2.15.1",
+    "python-multipart>=0.0.37",
     "uvicorn>=0.58",
 ]
 
