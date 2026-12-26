@@ -7,6 +7,7 @@ from typing import cast
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.types import Message, Receive, Scope, Send
@@ -30,6 +31,11 @@ MARKER = "marker-7f3a"
 
 def fail() -> None:
     raise ValueError(MARKER) from KeyError(MARKER)
+
+
+def fail_with_http_error() -> None:
+    # FastAPI would send this detail to the caller.
+    raise HTTPException(418, detail=MARKER)
 
 
 # Settings
@@ -279,9 +285,25 @@ def test_an_error_never_carries_document_text(
         }[part]()
         assert response[0] == 500
         assert MARKER not in response[1]
-        assert "A request failed: ValueError" in caplog.text
+        assert "failed: ValueError" in caplog.text
 
     assert MARKER not in caplog.text
+
+
+@pytest.mark.parametrize("part", ["find_leaks", "restore", "render"])
+def test_an_http_error_from_a_part_is_not_passed_on(vault: Vault, part: str) -> None:
+    employee = vault.reach(S.APPROVED if part == "restore" else S.IN_REVIEW)
+    vault.engine.before[part] = fail_with_http_error
+    if part == "restore":
+        response = vault.client.post("/answer", json={"answer": "fine"}, headers=BROKER)
+        outcome = response.status_code, response.text
+    elif part == "render":
+        vault.renderer.before = fail_with_http_error
+        outcome = employee.post("reject")
+    else:
+        outcome = employee.post("approve", text="fine")
+
+    assert outcome == (500, '{"detail":"Internal Server Error"}')
 
 
 def test_a_full_session_logs_no_text(vault: Vault, caplog: pytest.LogCaptureFixture) -> None:

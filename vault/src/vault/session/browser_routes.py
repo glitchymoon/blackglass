@@ -1,4 +1,3 @@
-import asyncio
 import secrets
 from collections.abc import Sequence
 from dataclasses import replace
@@ -8,7 +7,7 @@ from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from vault.interfaces import AnswerPage, DrillResult, Leak, PageRenderer, ReviewPage
-from vault.session.state import Answered, Ended, InReview, Session, State
+from vault.session.state import Answered, Ended, InReview, Session, State, run_slow
 
 COOKIE: Final = "__Host-review"
 
@@ -66,7 +65,7 @@ def create_browser_router(session: Session, renderer: PageRenderer) -> APIRouter
         while True:
             state = session.state
             # Large documents render slowly. If the session moves on meanwhile, the page is stale.
-            html = await asyncio.to_thread(_render, renderer, state, csrf)
+            html = await run_slow(_render, renderer, state, csrf)
             if session.state is state:
                 return HTMLResponse(html)
 
@@ -95,7 +94,7 @@ def create_browser_router(session: Session, renderer: PageRenderer) -> APIRouter
         if not leaks:
             return RedirectResponse("/review", status.HTTP_303_SEE_OTHER)
         page = _review_page(review, csrf, text, leaks)
-        html = await asyncio.to_thread(renderer.review, page)
+        html = await run_slow(renderer.review, page)
         session.require_unchanged(review)
         return HTMLResponse(html, status.HTTP_422_UNPROCESSABLE_CONTENT)
 

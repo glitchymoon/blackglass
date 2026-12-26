@@ -232,6 +232,7 @@ def test_expiry_during_masking_throws_the_result_away(vault: Vault, failing: boo
     vault.clock.now += LIFETIME
     pause.resume.set()
 
+    assert not vault.clue_finder.started.wait(0.2), "the clue check got an expired document"
     vault.wait_until(S.EXPIRED)
     receipt = vault.client.get("/receipt", headers=BROKER).json()
     assert (receipt["status"], receipt["hidden_values"]) == ("expired", {})

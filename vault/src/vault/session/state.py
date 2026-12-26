@@ -83,6 +83,16 @@ def _wrong_status() -> HTTPException:
     )
 
 
+async def run_slow[**P, T](work: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run work on document text in a thread. A failure becomes a plain 500 that says nothing."""
+    try:
+        return await asyncio.to_thread(work, *args, **kwargs)
+    except Exception as error:
+        # Also hides an HTTPException, whose detail FastAPI would send to the caller.
+        logger.error("Work on the document failed: %s", type(error).__name__)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR) from None
+
+
 class Session:
     def __init__(
         self,
@@ -162,9 +172,7 @@ class Session:
     async def approve(self, text: str) -> Sequence[Leak]:
         """Approve exactly `text`, or return the leaks that keep the session in review."""
         review = self.require(InReview)
-        leaks = await asyncio.to_thread(
-            self._engine.find_leaks, text, review.masked, review.document.terms
-        )
+        leaks = await run_slow(self._engine.find_leaks, text, review.masked, review.document.terms)
         self.require_unchanged(review)
         receipt = self._taken_receipt()
         if leaks:
@@ -180,7 +188,7 @@ class Session:
 
     async def submit_answer(self, answer: str) -> None:
         approved = self.require(Approved)
-        restored = await asyncio.to_thread(
+        restored = await run_slow(
             self._engine.restore, answer, approved.review.masked, approved.text
         )
         self.require_unchanged(approved)
@@ -200,6 +208,8 @@ class Session:
     async def _prepare(self, document: Preparing) -> None:
         try:
             masked = await asyncio.to_thread(self._engine.mask, document.original, document.terms)
+            if self.state is not document:
+                return
             clues = await self._clue_finder.find_clues(masked.text)
         except Exception as error:
             # Only the type: the message and traceback may hold document text.
