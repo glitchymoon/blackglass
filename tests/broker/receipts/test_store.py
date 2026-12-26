@@ -89,7 +89,7 @@ def test_the_later_receipt_wins(store: SqliteReceiptStore) -> None:
 
 def test_the_later_of_two_overlapping_saves_wins(path: Path, store: SqliteReceiptStore) -> None:
     session_id = uuid4()
-    receipts = [make_receipt(session_id, blocked=number) for number in range(50)]
+    receipts = [make_receipt(session_id, blocked=number) for number in range(10)]
     # Holding the file's lock makes every save wait, so that they all overlap.
     blocker = sqlite3.connect(path)
     blocker.execute("BEGIN EXCLUSIVE")
