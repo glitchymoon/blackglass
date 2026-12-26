@@ -103,7 +103,10 @@ browser history.
 - Reject and finish return their page directly, because the vault may be gone before a redirect
   is followed.
 - `text` has CRLF line endings turned into LF before it is checked and released.
-- A wrong status gets `409`.
+- Characters that cannot be seen, or that change the order of the text on screen, are removed from
+  the document, the task, `text` and the answer. So what the employee reads is all there is.
+- A wrong status gets `409`. For approve, reject and finish it comes with the page for the current
+  status, because the session may have expired just before the click.
 - The broker's ticket page needs its own policy, the same as below but with `form-action` set to
   that one vault's origin.
 

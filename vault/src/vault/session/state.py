@@ -27,6 +27,7 @@ from vault.interfaces import (
     TicketVerifier,
     TicketVerifierFactory,
 )
+from vault.session.readable import readable
 
 LIFETIME: Final = timedelta(minutes=30)
 
@@ -153,7 +154,7 @@ class Session:
             clues_flagged=0,
             approvals_blocked=0,
         )
-        document = Preparing(original, request.task, request.company_terms)
+        document = Preparing(original, readable(request.task), request.company_terms)
         self._state = document
         self._preparation = asyncio.create_task(self._prepare(document))
 
@@ -189,7 +190,7 @@ class Session:
     async def submit_answer(self, answer: str) -> None:
         approved = self.require(Approved)
         restored = await run_slow(
-            self._engine.restore, answer, approved.review.masked, approved.text
+            self._engine.restore, readable(answer), approved.review.masked, approved.text
         )
         self.require_unchanged(approved)
         self._state = Answered(approved, restored)
@@ -205,9 +206,12 @@ class Session:
         self._update_receipt(drill_blocked=result.blocked)
         return result
 
+    def _mask(self, document: Preparing) -> MaskedDocument:
+        return self._engine.mask(readable(document.original), document.terms)
+
     async def _prepare(self, document: Preparing) -> None:
         try:
-            masked = await asyncio.to_thread(self._engine.mask, document.original, document.terms)
+            masked = await asyncio.to_thread(self._mask, document)
             if self.state is not document:
                 return
             clues = await self._clue_finder.find_clues(masked.text)

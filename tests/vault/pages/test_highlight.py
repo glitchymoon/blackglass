@@ -15,7 +15,11 @@ def test_any_two_spans_cover_exactly_their_own_characters() -> None:
         assert "".join(segment.text for segment in segments) == TEXT
         marks = [segment.marks for segment in segments for _ in segment.text]
         expected = [
-            " ".join(mark for start, end, mark in spans if start <= index < end)
+            " ".join(
+                mark
+                for start, end, mark in spans
+                if start <= index < end and start >= 0 and end <= len(TEXT)
+            )
             for index in range(len(TEXT))
         ]
         assert marks == expected, spans

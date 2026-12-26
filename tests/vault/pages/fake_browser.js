@@ -47,6 +47,7 @@ if (scenario.page === "review") {
 if (scenario.page === "waiting") {
   elements.waiting = element({ dataset: { status: statusOf(scenario.html) } });
   elements.offline = element({ hidden: true });
+  elements.stopped = element({ hidden: true });
 }
 
 vm.runInNewContext(fs.readFileSync(script, "utf8"), {
@@ -93,7 +94,7 @@ async function main() {
       await timers.shift()();
       seen.push({ moves: moves.length, offline: !elements.offline.hidden });
     }
-    seen.push({ pending: timers.length });
+    seen.push({ pending: timers.length, stopped: !elements.stopped.hidden });
   }
   process.stdout.write(JSON.stringify({ seen, requests, moves }));
 }

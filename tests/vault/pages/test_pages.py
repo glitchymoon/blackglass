@@ -377,10 +377,26 @@ def test_a_finding_that_fits_nothing_is_still_listed() -> None:
     assert Reason.SECRET in alert.text
 
 
-def test_a_negative_offset_does_not_quote_from_the_end() -> None:
-    html = review_page("start and end", clues=[Finding(-3, 5, Reason.UNUSUAL_DETAIL)])
+@pytest.mark.parametrize("span", [(-3, 5), (6, 99), (5, 5), (5, 2)])
+def test_a_span_that_does_not_fit_marks_and_quotes_nothing(span: tuple[int, int]) -> None:
+    html = review_page("start and end", clues=[Finding(*span, Reason.UNUSUAL_DETAIL)])
 
-    assert [e.text for e in Document(html).all("q")] == ["start"]
+    assert Document(html).all("q") == []
+    assert [e.text for e in Document(html).all("mark")] == ["[Hidden value]", "Possible clue"]
+
+
+def test_too_many_highlights_are_cut_with_a_notice_but_no_text_is() -> None:
+    text = "[COMPANY_1] " * 6000
+    leak = Leak(len(text) - 5, len(text), Reason.SECRET, ValueKind.SECRET)
+
+    html = review_page(text, hidden=ACME, leaks=[leak])
+
+    assert "too many highlights" in html
+    assert text in Document(html).panes()
+    assert len(Document(html).all("mark")) < 5010
+    # The one that blocks approval is still marked.
+    assert "leak" in Document(html).all("mark")[-2].classes
+    assert "too many highlights" not in review_page("[COMPANY_1]", hidden=ACME)
 
 
 def test_each_placeholder_shows_what_it_stands_for_and_why() -> None:

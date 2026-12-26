@@ -5,10 +5,19 @@
 const waiting = document.getElementById("waiting");
 if (waiting) {
   const offline = document.getElementById("offline");
+  let failures = 0;
   const look = async () => {
     try {
-      const response = await fetch("/review", { cache: "no-store" });
+      const response = await fetch("/review", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
       offline.hidden = response.ok;
+      failures = response.ok ? 0 : failures + 1;
+      // The vault answered that this browser may not look, which asking again cannot change.
+      if (response.status >= 400 && response.status < 500) {
+        failures = Infinity;
+      }
       if (response.ok) {
         const next = new DOMParser().parseFromString(await response.text(), "text/html");
         if (next.getElementById("waiting")?.dataset.status !== waiting.dataset.status) {
@@ -17,9 +26,15 @@ if (waiting) {
         }
       }
     } catch {
+      failures += 1;
       offline.hidden = false;
     }
-    setTimeout(look, 3000);
+    if (failures < 20) {
+      setTimeout(look, 3000);
+    } else {
+      offline.hidden = true;
+      document.getElementById("stopped").hidden = false;
+    }
   };
   setTimeout(look, 3000);
 }

@@ -108,7 +108,7 @@ def test_the_waiting_page_moves_only_when_the_status_changes() -> None:
         {"moves": 0, "offline": False},
         {"moves": 0, "offline": True},
         {"moves": 1, "offline": False},
-        {"pending": 0},
+        {"pending": 0, "stopped": False},
     ]
     assert outcome["moves"] == ["/review"]
     assert {r["url"] for r in outcome["requests"]} == {"/review"}
@@ -124,3 +124,23 @@ def test_the_waiting_page_moves_on_to_a_final_page() -> None:
     )
 
     assert outcome["moves"] == ["/review"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "asked"),
+    [
+        ({"status": 403, "body": "{}"}, 1),
+        ({"status": 409, "body": "{}"}, 1),
+        ({"status": 502, "body": "bad gateway"}, 20),
+        (None, 20),
+    ],
+)
+def test_the_waiting_page_stops_asking_a_vault_that_is_gone(
+    reply: dict[str, object] | None, asked: int
+) -> None:
+    html = Pages().waiting(SessionStatus.PREPARING, "token")
+
+    outcome = run(page="waiting", html=html, replies=[reply] * 30)
+
+    assert len(outcome["requests"]) == asked
+    assert outcome["seen"][-1] == {"pending": 0, "stopped": True}

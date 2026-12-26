@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_marked.html" import marked %}
+{% from "_marked.html" import limit_note, marked %}
 
 {% block title %}Review{% endblock %}
 
@@ -33,7 +33,7 @@
       <h2><label for="text">This is exactly what the AI will see</label></h2>
       <p class="note">You can edit it, for example to make a telling detail more general.</p>
       {# HTML drops one newline straight after <textarea>, so give it one that is not the text's. #}
-      <textarea id="text" name="text" form="approve" class="doc pane" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">{{ "\n" }}{{ text }}</textarea>
+      <textarea id="text" name="text" form="approve" class="doc pane" required spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">{{ "\n" }}{{ text }}</textarea>
     </section>
 
     <section class="column">
@@ -46,12 +46,13 @@
         <li><mark class="clue">Possible clue</mark></li>
         {% if leaks %}<li><mark class="leak">Would leak</mark></li>{% endif %}
       </ul>
+      {{ limit_note(all_marked) }}
       <div class="doc pane" tabindex="0" role="region" aria-labelledby="marked-title">{{ marked(segments) }}</div>
     </section>
   </div>
 
   <div class="actions">
-    <form id="approve" method="post" action="/review/approve">
+    <form id="approve" method="post" enctype="multipart/form-data" action="/review/approve">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="button primary">Approve and send to AI</button>
     </form>

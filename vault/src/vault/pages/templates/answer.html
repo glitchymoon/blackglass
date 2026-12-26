@@ -1,12 +1,13 @@
 {% extends "base.html" %}
-{% from "_marked.html" import marked %}
+{% from "_marked.html" import limit_note, marked %}
 
 {% block title %}Answer{% endblock %}
 
 {% block main %}
 <main class="page">
   <h1>Your answer, with the names back</h1>
-  <p class="lead">The names were put back inside this vault. Your AI tool cannot see this page.</p>
+  <p class="lead">The names were put back inside this vault. Your AI tool is not sent this page.</p>
+  {{ limit_note(all_marked) }}
 
   {% if warnings %}
   <section class="alert" aria-labelledby="warnings-title">

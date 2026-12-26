@@ -1,5 +1,5 @@
 import secrets
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Annotated, Final
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from vault.interfaces import AnswerPage, DrillResult, Leak, PageRenderer, ReviewPage
+from vault.session.readable import readable
 from vault.session.state import Answered, Ended, InReview, Session, State, run_slow
 
 COOKIE: Final = "__Host-review"
@@ -69,6 +70,17 @@ def create_browser_router(session: Session, renderer: PageRenderer) -> APIRouter
             if session.state is state:
                 return HTMLResponse(html)
 
+    async def or_current_page(csrf: str, decide: Callable[[], Awaitable[Response]]) -> Response:
+        """Show where the session is now if it moved on before the employee's click."""
+        try:
+            return await decide()
+        except HTTPException as refused:
+            if refused.status_code != status.HTTP_409_CONFLICT:
+                raise
+        page = await current_page(csrf)
+        page.status_code = status.HTTP_409_CONFLICT
+        return page
+
     async def enter(ticket: Annotated[str, Form()] = "") -> RedirectResponse:
         """Exchange a single-use ticket for the review cookie."""
         if not session.accept_ticket(ticket):
@@ -87,26 +99,38 @@ def create_browser_router(session: Session, renderer: PageRenderer) -> APIRouter
         csrf: Annotated[str, Depends(require_csrf)], text: Annotated[str, Form()]
     ) -> Response:
         """Release exactly this text to the AI, unless the leak check finds something in it."""
-        review = session.require(InReview)
         # Browsers submit text boxes with CRLF line endings.
-        text = text.replace("\r\n", "\n")
-        leaks = await session.approve(text)
-        if not leaks:
-            return RedirectResponse("/review", status.HTTP_303_SEE_OTHER)
-        page = _review_page(review, csrf, text, leaks)
-        html = await run_slow(renderer.review, page)
-        session.require_unchanged(review)
-        return HTMLResponse(html, status.HTTP_422_UNPROCESSABLE_CONTENT)
+        shown = readable(text.replace("\r\n", "\n"))
 
-    async def reject(csrf: Annotated[str, Depends(require_csrf)]) -> HTMLResponse:
+        async def decide() -> Response:
+            review = session.require(InReview)
+            leaks = await session.approve(shown)
+            if not leaks:
+                return RedirectResponse("/review", status.HTTP_303_SEE_OTHER)
+            page = _review_page(review, csrf, shown, leaks)
+            html = await run_slow(renderer.review, page)
+            session.require_unchanged(review)
+            return HTMLResponse(html, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+        return await or_current_page(csrf, decide)
+
+    async def reject(csrf: Annotated[str, Depends(require_csrf)]) -> Response:
         """End the session without releasing anything."""
-        session.reject()
-        return await current_page(csrf)
 
-    async def finish(csrf: Annotated[str, Depends(require_csrf)]) -> HTMLResponse:
+        async def decide() -> Response:
+            session.reject()
+            return await current_page(csrf)
+
+        return await or_current_page(csrf, decide)
+
+    async def finish(csrf: Annotated[str, Depends(require_csrf)]) -> Response:
         """End the session after reading the answer."""
-        session.finish()
-        return await current_page(csrf)
+
+        async def decide() -> Response:
+            session.finish()
+            return await current_page(csrf)
+
+        return await or_current_page(csrf, decide)
 
     async def drill() -> DrillResult:
         """Try to reach the internet from inside the vault, and report whether it was blocked."""

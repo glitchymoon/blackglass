@@ -1,2 +1,3 @@
+{% macro limit_note(all_marked) %}{% if not all_marked %}<p class="note">There are too many highlights to show them all. The text itself is complete.</p>{% endif %}{% endmacro %}
 {# On one line: any space added here would show up as part of the document. #}
 {% macro marked(segments) %}{% for segment in segments %}{% if segment.marks %}<mark class="{{ segment.marks }}">{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}{% endmacro %}

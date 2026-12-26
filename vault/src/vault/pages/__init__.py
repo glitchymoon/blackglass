@@ -12,10 +12,13 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from contracts import PLACEHOLDER_PATTERN, SessionStatus, ValueKind
 from vault.interfaces import AnswerPage, Finding, ReviewPage
-from vault.pages.highlight import highlight
+from vault.pages.highlight import Segment, fits, highlight
 
 STATIC_PATH: Final = "/static"
 static_files: Final = StaticFiles(directory=Path(__file__).parent / "static")
+
+# A browser struggles with hundreds of thousands, which a document at the size limit can have.
+_MAX_HIGHLIGHTS: Final = 5000
 
 _KIND_NAMES: Final = {
     ValueKind.COMPANY: "Company",
@@ -47,11 +50,14 @@ class Pages:
         ]
         clues = [(finding.start, finding.end, "clue") for finding in page.clues.findings]
         leaks = [(leak.start, leak.end, "leak") for leak in page.leaks]
+        # The most important first, in case there are too many.
+        segments, all_marked = _mark(page.text, leaks + clues + placeholders)
         return self._render(
             "review.html",
             task=page.task,
             text=page.text,
-            segments=highlight(page.text, placeholders + clues + leaks),
+            segments=segments,
+            all_marked=all_marked,
             hidden=[
                 (placeholder, value.original, _KIND_NAMES[value.kind], value.reason.value)
                 for placeholder, value in page.hidden.items()
@@ -74,11 +80,14 @@ class Pages:
             for match in PLACEHOLDER_PATTERN.finditer(page.approved_text)
         ]
         warnings = [(finding.start, finding.end, "warning") for finding in answer.warnings]
+        approved, all_shown = _mark(page.approved_text, shown)
+        finished, all_warned = _mark(answer.text, warnings)
         return self._render(
             "answer.html",
             original=page.original,
-            approved=highlight(page.approved_text, shown),
-            answer=highlight(answer.text, warnings),
+            approved=approved,
+            answer=finished,
+            all_marked=all_shown and all_warned,
             warnings=_quoted(answer.text, answer.warnings),
             csrf=page.csrf,
         )
@@ -93,10 +102,17 @@ class Pages:
         return html.replace("\0", "\ufffd").encode(errors="replace").decode()
 
 
+def _mark(text: str, spans: Sequence[tuple[int, int, str]]) -> tuple[list[Segment], bool]:
+    """The pieces to show, and whether every span is marked in them."""
+    return highlight(text, spans[:_MAX_HIGHLIGHTS]), len(spans) <= _MAX_HIGHLIGHTS
+
+
 def _quoted(text: str, findings: Sequence[Finding]) -> list[tuple[str, str]]:
     """What each finding points at, with its reason. Empty if its offsets fit nothing."""
-    # A negative offset would count from the end of the text.
     return [
-        (text[max(finding.start, 0) : max(finding.end, 0)], finding.reason.value)
+        (
+            text[finding.start : finding.end] if fits(text, finding.start, finding.end) else "",
+            finding.reason.value,
+        )
         for finding in findings
     ]

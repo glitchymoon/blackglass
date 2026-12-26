@@ -13,11 +13,13 @@ class Segment:
 def highlight(text: str, spans: Iterable[tuple[int, int, str]]) -> list[Segment]:
     """Cut `text` wherever a `(start, end, mark)` span begins or ends.
 
-    Spans may overlap, be unsorted or reach outside the text. The pieces always join back to
-    exactly `text`.
+    Spans may overlap or be unsorted, and any that do not fit the text are dropped. The pieces
+    always join back to exactly `text`.
     """
     changes: defaultdict[int, Counter[str]] = defaultdict(Counter)
     for start, end, mark in spans:
+        if not fits(text, start, end):
+            continue
         first = _boundary(text, start)
         last = _boundary(text, end)
         if first < last:
@@ -35,8 +37,11 @@ def highlight(text: str, spans: Iterable[tuple[int, int, str]]) -> list[Segment]
     return segments
 
 
+def fits(text: str, start: int, end: int) -> bool:
+    return 0 <= start < end <= len(text)
+
+
 def _boundary(text: str, offset: int) -> int:
-    offset = min(max(offset, 0), len(text))
     # A browser reads CRLF as one line break, but as two if a tag comes between them.
     if 0 < offset < len(text) and text[offset - 1] == "\r" and text[offset] == "\n":
         return offset - 1
