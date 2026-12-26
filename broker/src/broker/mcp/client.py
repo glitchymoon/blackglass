@@ -9,6 +9,7 @@ import anyio
 import httpx2
 
 from broker.interfaces import VaultAccess, VaultConflictError, VaultUnavailableError
+from broker.tls import tls_context
 from contracts import (
     MAX_DOCUMENT_BYTES,
     AnswerRequest,
@@ -41,7 +42,7 @@ class HttpVaultClient:
 
     def __init__(self, transport: httpx2.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
-        self._tls = httpx2.create_ssl_context(trust_env=False)
+        self._tls = tls_context()
 
     async def ingest(self, vault: VaultAccess, request: IngestRequest) -> None:
         body = request.model_dump_json().encode()

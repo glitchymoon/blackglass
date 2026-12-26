@@ -2,12 +2,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
-from broker.app import create_app
+from broker.app import create_base_app
 from broker.settings import Settings, get_settings
 
 
 def test_health() -> None:
-    with TestClient(create_app()) as client:
+    with TestClient(create_base_app()) as client:
         response = client.get("/health")
 
     assert response.status_code == 200
@@ -15,7 +15,7 @@ def test_health() -> None:
 
 
 def test_internal_notes_stay_out_of_openapi() -> None:
-    operation = create_app().openapi()["paths"]["/health"]["get"]
+    operation = create_base_app().openapi()["paths"]["/health"]["get"]
 
     assert operation["description"].startswith("Report that the broker")
     assert "Liveness only" not in operation["description"]
@@ -25,7 +25,7 @@ def test_validation_error_does_not_echo_input() -> None:
     class Body(BaseModel):
         count: int
 
-    app = create_app()
+    app = create_base_app()
 
     @app.post("/probe")
     def probe(body: Body) -> None: ...  # pyright: ignore[reportUnusedFunction]
@@ -40,7 +40,7 @@ def test_validation_error_does_not_echo_input() -> None:
 def test_bad_settings_stop_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BROKER_PORT", "fake-secret")
 
-    with pytest.raises(ValidationError) as error, TestClient(create_app()):
+    with pytest.raises(ValidationError) as error, TestClient(create_base_app()):
         pass
 
     assert "fake-secret" not in str(error.value)
@@ -53,7 +53,7 @@ def test_settings_can_be_overridden() -> None:
         loaded.append(Settings(port=1234))
         return loaded[-1]
 
-    app = create_app()
+    app = create_base_app()
     app.dependency_overrides[get_settings] = load_test_settings
 
     with TestClient(app):
