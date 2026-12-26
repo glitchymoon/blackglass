@@ -1,7 +1,9 @@
 """What is approved must be what was on screen."""
 
 import json
+import sys
 import time
+from unicodedata import category
 
 import pytest
 from tests.fakes import samples
@@ -16,7 +18,7 @@ from tests.vault.session.standins import (
     open_client,
 )
 
-from contracts import CompanyTerm, SessionStatus, ValueKind
+from contracts import MAX_DOCUMENT_BYTES, CompanyTerm, SessionStatus, ValueKind
 from vault.engine import MaskingEngine
 from vault.interfaces import ClueReport, ReviewProblem
 from vault.session.readable import readable
@@ -43,7 +45,10 @@ OVERRIDE, ZERO_WIDTH = "\u202e", "\u200b"
         ("Acme\x0cCorp", "Acme\nCorp"),
         ("A\u034fc\ufe0fm\u3164e\ufe00\u180b", "Acme"),
         ("\u00e9\u200d\u200b\u200d\u00e9", "\u00e9\u00e9"),
-        ("\u2764\ufe0f\ufe0f\ufe0e", "\u2764\ufe0f"),
+        ("\ufe0f\ufe0fAcme\u00a3\ufe0f", "Acme\u00a3"),
+        ("caf\u00e9\u200d\u00e9tude", "caf\u00e9\u00e9tude"),
+        ("1\ufe0f\u20e3 \u2764\ufe0f", "1\u20e3 \u2764"),
+        ("a\u2800b", "a b"),
     ],
 )
 def test_removes_what_nobody_can_see(text: str, shown: str) -> None:
@@ -51,12 +56,19 @@ def test_removes_what_nobody_can_see(text: str, shown: str) -> None:
     assert readable(shown) == shown
 
 
+def test_every_format_character_that_does_not_show_is_removed() -> None:
+    # These few are drawn around the digits after them.
+    drawn = {*range(0x600, 0x606), 0x6DD, 0x70F, 0x890, 0x891, 0x8E2, 0x110BD, 0x110CD}
+    left = {n for n in range(sys.maxunicode + 1) if category(chr(n)) == "Cf" and readable(chr(n))}
+
+    assert left == drawn
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "Plain text,\ttabs\r\nand lines\n",
-        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",  # Persian needs a joiner
-        "\U0001f469\u200d\U0001f4bb \u2764\ufe0f",  # so do some emoji
+        "\U0001f469 \u2764 \u0633\u0644\u0627\u0645",
         "\u05e9\u05dc\u05d5\u05dd caf\u00e9 e\u0301",
     ],
 )
@@ -78,7 +90,7 @@ def test_an_edit_that_looked_different_needs_a_new_approval(vault: Vault) -> Non
     assert vault.release().text == "a XYZ\nb"
 
 
-@pytest.mark.parametrize("text", ["", " \r\n", ZERO_WIDTH])
+@pytest.mark.parametrize("text", ["", " \r\n", ZERO_WIDTH, "\u2800"])
 def test_an_empty_text_is_not_released(vault: Vault, text: str) -> None:
     employee = vault.reach(SessionStatus.IN_REVIEW)
 
@@ -134,6 +146,25 @@ def test_the_document_and_the_answer_are_cleaned_too(vault: Vault) -> None:
 
     assert vault.answer(f"do{OVERRIDE}ne") == 204
 
-    answer = employee.page()["answer"]
+    page = employee.page()
+    assert page["original"] == contract
+    answer = page["answer"]
     assert isinstance(answer, dict)
     assert answer["text"] == "done"
+
+
+def test_a_document_that_grows_too_long_to_approve_fails() -> None:
+    terms = (CompanyTerm(value="!", kind=ValueKind.COMPANY),)
+    app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
+    broker = FakeBroker()
+    body = broker.ingest_request().model_copy(
+        update={"document": b"!" * MAX_DOCUMENT_BYTES, "company_terms": terms}
+    )
+    with open_client(app) as client:
+        assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success
+        deadline = time.monotonic() + 20
+        while (status := client.get("/release", headers=BROKER).json()["status"]) == "preparing":
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+
+    assert status == "failed"

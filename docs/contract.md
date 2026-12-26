@@ -106,7 +106,8 @@ browser history.
 - Characters that cannot be seen, or that change the order of the text on screen, are removed from
   the document, the task, the company terms, `text` and the answer. So what the employee reads is
   all there is. If that changes `text`, or leaves it empty, the answer is `422` and the review page
-  with the cleaned text, which needs a new approval.
+  with the cleaned text, which needs a new approval. Joiners and emoji style characters go too.
+- If masking makes the text too long for an approval (10 MB), the session ends as `failed`.
 - A wrong status gets `409`. For approve, reject and finish it comes with the page for the current
   status, because the session may have expired just before the click.
 - The broker's ticket page needs its own policy, the same as below but with `form-action` set to

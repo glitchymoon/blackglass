@@ -8,13 +8,20 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import ClassVar, Final
 
 from fastapi import HTTPException, status
 
-from contracts import CompanyTerm, IngestRequest, Receipt, ReleaseResponse, SessionStatus
+from contracts import (
+    MAX_DOCUMENT_BYTES,
+    CompanyTerm,
+    IngestRequest,
+    Receipt,
+    ReleaseResponse,
+    SessionStatus,
+)
 from vault.interfaces import (
     ClueFinder,
     ClueReport,
@@ -30,6 +37,10 @@ from vault.interfaces import (
 from vault.session.readable import readable
 
 LIFETIME: Final = timedelta(minutes=30)
+# Bodies are read before any token or cookie is checked. Masking and form encoding can each make a
+# document several times longer, so an approval may be longer than a document.
+MAX_BODY_BYTES: Final = 10 * MAX_DOCUMENT_BYTES
+_FORM_BYTES: Final = 10_000  # for the CSRF token and the form's own lines
 
 logger = logging.getLogger(__name__)
 
@@ -214,8 +225,10 @@ class Session:
 
     def _mask(self, document: Preparing) -> MaskedDocument:
         masked = self._engine.mask(readable(document.original), document.terms)
-        # A placeholder can leave a joiner behind that belonged to the hidden value.
-        return replace(masked, text=readable(masked.text))
+        # The approval form sends the text back with CRLF line endings.
+        if len(masked.text.encode()) + masked.text.count("\n") > MAX_BODY_BYTES - _FORM_BYTES:
+            raise ValueError("the masked text would not fit in an approval")
+        return masked
 
     async def _prepare(self, document: Preparing) -> None:
         try:

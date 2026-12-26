@@ -20,7 +20,10 @@ if (waiting) {
         failures += 1;
       }
       if (response.ok) {
-        const next = new DOMParser().parseFromString(await response.text(), "text/html");
+        const html = await response.text();
+        // Half a page can still parse, and would look like a vault that is fine.
+        if (!html.trimEnd().endsWith("</html>")) throw new Error("cut off");
+        const next = new DOMParser().parseFromString(html, "text/html");
         failures = 0;
         if (next.getElementById("waiting")?.dataset.status !== waiting.dataset.status) {
           location.replace("/review");

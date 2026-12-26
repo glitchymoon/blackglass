@@ -40,7 +40,7 @@ def _render(renderer: PageRenderer, state: State, csrf: str) -> str:
         case Answered():
             return renderer.answer(
                 AnswerPage(
-                    original=state.approved.review.document.original,
+                    original=readable(state.approved.review.document.original),
                     approved_text=state.approved.text,
                     answer=state.answer,
                     csrf=csrf,

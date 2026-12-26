@@ -1,31 +1,23 @@
 import re
 from typing import Final
-from unicodedata import category
 
 # Characters that reorder the text on screen, or are not visible at all. With them, the employee
 # could approve something other than what they read, or a name could slip past the masking.
+# Joiners and variation selectors are included, although some emoji look plainer and some Persian
+# and Indic words are spelled a little differently without them: no rule can tell for certain
+# where they show. The employee reads the result before approving it.
 _UNSEEN: Final = re.compile(
     "["
     "\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f"  # control characters
-    "\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u2060-\u2065\u3164"  # no width
-    "\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200d\u2060-\u2065\u3164"  # no width
+    "\ufeff\uffa0\ufff0-\ufffb\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\ufe00-\ufe0f"  # variation selectors
     "\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f"  # writing direction
-    "\U000e0000-\U000e0fff"  # tags and extra variation selectors, which can spell out text
+    "\U000e0000-\U000e0fff"  # tags and more variation selectors, which can spell out text
     "]"
 )
-# Emoji need these two, which choose between a drawing and a plain symbol.
-_EMOJI_STYLE: Final = re.compile("(.?)([\ufe0e\ufe0f]+)", re.DOTALL)
-# Some scripts and emoji need these two joiners, one at a time and between their own letters.
-_STRAY_JOINERS: Final = re.compile(
-    "[\u200c\u200d]{2,}|(?<![^\x00-\x7f])[\u200c\u200d]|[\u200c\u200d](?![^\x00-\x7f])"
-)
 _PAGE_BREAKS: Final = re.compile("[\x0b\x0c\x85]")
-
-
-def _keep_one_after_a_symbol(match: re.Match[str]) -> str:
-    before, style = match.groups()
-    symbol = bool(before) and not before.isascii() and category(before).startswith("S")
-    return before + style[0] if symbol else before
+_BLANK_BRAILLE: Final = "\u2800"
 
 
 def readable(text: str) -> str:
@@ -33,5 +25,4 @@ def readable(text: str) -> str:
 
     Cleaning a clean text changes nothing.
     """
-    text = _UNSEEN.sub("", _PAGE_BREAKS.sub("\n", text))
-    return _STRAY_JOINERS.sub("", _EMOJI_STYLE.sub(_keep_one_after_a_symbol, text))
+    return _UNSEEN.sub("", _PAGE_BREAKS.sub("\n", text)).replace(_BLANK_BRAILLE, " ")

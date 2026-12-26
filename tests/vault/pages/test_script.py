@@ -12,6 +12,7 @@ from vault.pages import Pages, static_files
 
 SCRIPT = Path(str(static_files.directory)) / "pages.js"
 FAKE_BROWSER = Path(__file__).with_name("fake_browser.js")
+CUT_OFF = Pages().waiting(SessionStatus.PREPARING, "token").partition("</h1>")[0]
 COULD_NOT_RUN = "Could not run the test"
 
 
@@ -133,6 +134,7 @@ def test_the_waiting_page_moves_on_to_a_final_page() -> None:
         ({"status": 409, "body": "{}"}, 1),
         ({"status": 502, "body": "bad gateway"}, 20),
         ({"status": 200, "body": None}, 20),
+        ({"status": 200, "body": CUT_OFF}, 20),
         (None, 20),
     ],
 )
