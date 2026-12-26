@@ -94,6 +94,14 @@ def test_accepts_each_ticket_once(issuer: Issuer, verifier: TicketVerifier) -> N
     assert verifier.accept(second) is True
 
 
+def test_entries_stop_at_a_limit(issuer: Issuer, verifier: TicketVerifier) -> None:
+    tickets = [issuer.sign(issuer.claims(jti=str(uuid4()))) for _ in range(201)]
+
+    assert [verifier.accept(ticket) for ticket in tickets] == [True] * 200 + [False]
+    # A used ticket must stay used, so nothing is forgotten to make room.
+    assert not verifier.accept(tickets[0])
+
+
 def test_one_id_enters_once_even_in_two_tickets(issuer: Issuer, verifier: TicketVerifier) -> None:
     claims = issuer.claims()
 

@@ -2,8 +2,10 @@ import asyncio
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
@@ -17,6 +19,9 @@ from broker.login.hashing import hash_token, password_matches, random_password_h
 SESSION_COOKIE: Final = "__Host-session"
 SESSION_SECONDS: Final = 8 * 60 * 60
 
+_ATTEMPTS_PER_EMPLOYEE: Final = 5
+# Across all employee IDs, or made-up IDs would each bring attempts of their own.
+_ATTEMPTS_PER_ADDRESS: Final = 20
 # Each check needs 32 MB and a processor, so few run at once and few may wait.
 _CHECKS_AT_ONCE: Final = 2
 _CHECKS_WAITING: Final = 20
@@ -64,9 +69,13 @@ class PasswordLogin:
         self._nobodys_hash = random_password_hash()
         self._clock = clock
         self._sessions: dict[str, _LoginSession] = {}
-        self._limiter = GuessLimiter(clock)
-        self._turn = asyncio.Semaphore(_CHECKS_AT_ONCE)
-        self._checks = 0
+        self._limiter = GuessLimiter(_ATTEMPTS_PER_EMPLOYEE, clock)
+        self._known_limiter = GuessLimiter(_ATTEMPTS_PER_EMPLOYEE, clock)
+        self._address_limiter = GuessLimiter(_ATTEMPTS_PER_ADDRESS, clock)
+        self._checks = ThreadPoolExecutor(_CHECKS_AT_ONCE, thread_name_prefix="login")
+        self._places = threading.BoundedSemaphore(_CHECKS_AT_ONCE + _CHECKS_WAITING)
+        # Strangers cannot fill this one, so they cannot keep a known browser waiting.
+        self._known_checks = ThreadPoolExecutor(1, thread_name_prefix="known-login")
 
     async def require(self, request: Request) -> str:
         employee_id = self.current(request)
@@ -105,21 +114,28 @@ class PasswordLogin:
         # A browser this employee has used before gets attempts of its own. Otherwise a stranger
         # could use them all up, minute after minute, and keep the employee out.
         known = secrets.compare_digest(known_browser.encode(), proof.encode())
-        key = (employee_id, None if known else address)
-        if self._checks >= _CHECKS_AT_ONCE + _CHECKS_WAITING and not known:
-            raise TooManyAttemptsError
-        if not self._limiter.allow(key):
+        if known:
+            limiter, key = self._known_limiter, employee_id
+        else:
+            limiter, key = self._limiter, (employee_id, address)
+            if not self._address_limiter.allow(address):
+                raise TooManyAttemptsError
+        if not limiter.allow(key):
             raise TooManyAttemptsError
 
-        self._checks += 1
-        try:
-            async with self._turn:
-                matches = await asyncio.to_thread(password_matches, password, password_hash)
-        finally:
-            self._checks -= 1
+        if known:
+            check = self._known_checks.submit(password_matches, password, password_hash)
+        else:
+            if not self._places.acquire(blocking=False):
+                raise TooManyAttemptsError
+            check = self._checks.submit(password_matches, password, password_hash)
+            # When the work ends, not the request: a visitor who leaves does not stop the thread.
+            check.add_done_callback(lambda _: self._places.release())
+        matches = await asyncio.wrap_future(check)
         if employee is None or not matches:
             return None
-        self._limiter.forget(key)
+
+        limiter.forget(key)
         return SignedIn(session=self._start(employee.id), known_browser=proof)
 
     def sign_out(self, request: Request) -> None:

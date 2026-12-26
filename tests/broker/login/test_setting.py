@@ -66,6 +66,7 @@ def test_the_command_makes_a_setting_that_works(
         (("sample-winter-lamp", "sample-winter-lamb"), "different"),
         (("short", "short"), "Use 12 to 256"),
         (("x" * 257, "x" * 257), "Use 12 to 256"),
+        (("abcabcabcabc", "abcabcabcabc"), "different characters"),
     ],
 )
 def test_the_command_refuses_a_poor_password_without_repeating_it(
@@ -113,6 +114,7 @@ def test_the_command_never_shows_typing_when_there_is_no_terminal() -> None:
         listed({"id": "fake-secret id"}),
         listed({"id": ""}),
         listed({"note": "fake-secret"}),
+        listed({"fake-secret": "x"}),
         listed({"id": ALICE}),
         listed({"mcp_token_hash": employees()[0].mcp_token_hash}),
     ],

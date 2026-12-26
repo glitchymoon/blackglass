@@ -18,6 +18,7 @@ from broker.login.employees import EMPLOYEE_ID_PATTERN, Employee
 from broker.login.hashing import MAX_PASSWORD_LENGTH, hash_password, hash_token
 
 _MIN_PASSWORD_LENGTH: Final = 12
+_MIN_DIFFERENT_CHARACTERS: Final = 6
 
 
 def _employee_id(value: str) -> str:
@@ -39,6 +40,8 @@ def _ask_password(employee_id: str) -> str:
         sys.exit("The two passwords are different.")
     if not _MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
         sys.exit(f"Use {_MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_LENGTH} characters.")
+    if len(set(password)) < _MIN_DIFFERENT_CHARACTERS:
+        sys.exit(f"Use at least {_MIN_DIFFERENT_CHARACTERS} different characters.")
     return password
 
 

@@ -1,4 +1,4 @@
-from typing import Annotated, Self
+from typing import Annotated, Any, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +14,16 @@ class Employee(BaseModel):
     id: str = Field(pattern=EMPLOYEE_ID_PATTERN)
     password_hash: str = Field(pattern=PASSWORD_HASH_PATTERN, repr=False)
     mcp_token_hash: str = Field(pattern=TOKEN_HASH_PATTERN, repr=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_unknown_names(cls, value: Any) -> Any:
+        # Pydantic's own message would repeat the name, which may be a password in the wrong place.
+        if isinstance(value, dict):
+            names = cast("dict[Any, Any]", value).keys()
+            if not names <= cls.model_fields.keys():
+                raise ValueError("an employee has a field that does not exist")
+        return cast("Any", value)
 
 
 class LoginSettings(BaseSettings):

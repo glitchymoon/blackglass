@@ -15,6 +15,8 @@ from vault.interfaces import TicketVerifier
 _CLOCK_DIFFERENCE: Final = timedelta(seconds=5)
 # A real ticket is about 400 characters. Anyone can post to `/enter`.
 _MAX_TICKET_LENGTH: Final = 4096
+# Each entry is remembered until the vault is gone. One employee needs a few in 30 minutes.
+_MAX_ENTRIES: Final = 200
 
 
 def _load_key(pem: str) -> Ed25519PublicKey:
@@ -50,7 +52,7 @@ class _Ed25519TicketVerifier:
         ):
             return False
         with self._lock:
-            if claims.jti in self._used:
+            if claims.jti in self._used or len(self._used) >= _MAX_ENTRIES:
                 return False
             self._used.add(claims.jti)
             return True

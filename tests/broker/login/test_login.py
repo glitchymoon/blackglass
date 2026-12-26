@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import re
+import threading
 from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
@@ -13,6 +14,7 @@ from tests.broker.login.standins import ALICE, BOB, PASSWORDS, TOKENS, Broker, B
 
 from broker.interfaces import EmployeeLogin
 from broker.login import PasswordLogin
+from broker.login.guesses import GuessLimiter
 from broker.login.service import TooManyAttemptsError, safe_next
 
 SESSION = "__Host-session"
@@ -216,29 +218,87 @@ def test_hashing_stays_off_the_event_loop(
     assert on_loop == [False]
 
 
-def test_a_flood_of_guesses_is_cut_off_but_a_known_browser_gets_through() -> None:
+async def refused(login: PasswordLogin, *guesses: tuple[str, str]) -> int:
+    """Send all guesses at once and count those that were turned away unchecked."""
+    results = await asyncio.gather(
+        *(login.sign_in(who, WRONG, known_browser="", address=address) for who, address in guesses),
+        return_exceptions=True,
+    )
+    return sum(isinstance(result, TooManyAttemptsError) for result in results)
+
+
+def test_made_up_employees_share_the_attempts_of_their_address() -> None:
+    guesses = [(f"nobody-{i}", "198.51.100.7") for i in range(30)]
+
+    assert asyncio.run(refused(PasswordLogin(employees()), *guesses)) == 10
+
+
+def test_a_flood_from_everywhere_is_cut_off_but_a_known_browser_gets_through() -> None:
     async def flood() -> None:
         login = PasswordLogin(employees())
         alice = PASSWORDS[ALICE]
         first = await login.sign_in(ALICE, alice, known_browser="", address="192.0.2.1")
         assert first is not None
 
-        guesses = [
-            asyncio.create_task(
-                login.sign_in(f"nobody-{i}", WRONG, known_browser="", address="198.51.100.7")
-            )
-            for i in range(30)
-        ]
-        await asyncio.sleep(0)
+        guesses = [(f"nobody-{i}", f"198.51.100.{i}") for i in range(30)]
+        turned_away = asyncio.create_task(refused(login, *guesses))
+        await asyncio.sleep(0.01)
         again = await login.sign_in(
             ALICE, alice, known_browser=first.known_browser, address="198.51.100.7"
         )
-        results = await asyncio.gather(*guesses, return_exceptions=True)
 
         assert again is not None
-        assert sum(isinstance(result, TooManyAttemptsError) for result in results) == 8
+        # It did not have to wait for the strangers before it.
+        assert not turned_away.done()
+        assert await turned_away == 8
 
     asyncio.run(flood())
+
+
+def test_a_visitor_who_leaves_still_counts_until_the_check_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    go_on = threading.Event()
+
+    def slow(*_: object) -> bool:
+        return not go_on.wait(10)
+
+    monkeypatch.setattr("broker.login.service.password_matches", slow)
+
+    async def leave() -> int:
+        login = PasswordLogin(employees())
+        running = [
+            asyncio.create_task(
+                login.sign_in(f"nobody-{i}", WRONG, known_browser="", address=f"192.0.2.{i}")
+            )
+            for i in range(2)
+        ]
+        await asyncio.sleep(0.05)
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+        turned_away = asyncio.create_task(
+            refused(login, *((f"other-{i}", f"198.51.100.{i}") for i in range(25)))
+        )
+        await asyncio.sleep(0.05)
+        go_on.set()
+        return await turned_away
+
+    try:
+        # Two threads are still busy, so only the 20 waiting places were free.
+        assert asyncio.run(leave()) == 5
+    finally:
+        go_on.set()
+
+
+def test_the_limiter_remembers_a_limited_number_of_keys() -> None:
+    now = 0.0
+    limiter = GuessLimiter(1, lambda: now)
+
+    assert all(limiter.allow(i) for i in range(1000))
+    assert not limiter.allow("one more")
+    now = 60.0
+    assert limiter.allow("one more")
 
 
 def test_parallel_guesses_all_count() -> None:
