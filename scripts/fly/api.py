@@ -14,6 +14,8 @@ VERSION_HEADERS = {"Sprites-Api-Version": "2026-12-01"}
 TOKEN_SHAPE = re.compile(r"(fm\d_|FlyV1\s+)[\w+/=,.-]+")
 BUSY_CODES = {"fork_source_busy", "name_being_deleted", "storage_busy"}
 ATTEMPTS = 6
+# The line that ends a stream when the work was really done.
+STARTED = {"sprite_resumed", "vm"}
 
 Json = dict[str, Any]
 
@@ -53,6 +55,11 @@ class ApiError(Exception):
         """Whether the token, not the request, was refused."""
         return self.status in (401, 403) or "does not allow" in self.message
 
+    @property
+    def certain(self) -> bool:
+        """Whether the request surely changed nothing, rather than losing track of it."""
+        return self.status is not None and 400 <= self.status < 500
+
 
 @dataclass(frozen=True)
 class ExecResult:
@@ -84,7 +91,11 @@ class Sprites:
             code, message = cast("Json", detail).get("code"), cast("Json", detail).get("message")
         else:
             code, message = body.get("code"), detail or body.get("message")
-        return ApiError(status, str(code or "error"), self._redact(str(message or "no message")))
+        return ApiError(
+            status,
+            self._redact(str(code or "error")),
+            self._redact(str(message or "no message")),
+        )
 
     def call(
         self,
@@ -94,11 +105,13 @@ class Sprites:
         body: Json | None = None,
         params: dict[str, str] | None = None,
         timeout: float = 120,
+        ends_with: set[str] | None = None,
     ) -> list[Json]:
         """Send one request, waiting and retrying when the API says it is busy.
 
         Raises:
-            ApiError: for an error status, an error line in a stream, or no usable answer.
+            ApiError: for an error status, an error line in a stream, a stream that stops
+                before one of the `ends_with` lines, or no usable answer.
         """
         for attempt in range(1, ATTEMPTS + 1):
             try:
@@ -118,12 +131,16 @@ class Sprites:
                 # A proxy's error page, not the API.
                 raise ApiError(response.status_code, "unreadable", "not JSON") from None
             failure = None
-            if response.status_code >= 400:
+            if not 200 <= response.status_code < 300:
                 failure = self._error(response.status_code, events[0] if events else {})
             else:
                 for event in events:
                     if event.get("type") == "error":
                         failure = self._error(None, event)
+            if failure is None and ends_with:
+                last = str(events[-1].get("type")) if events else "nothing"
+                if last not in ends_with:
+                    failure = ApiError(None, "incomplete", f"the answer ended with {last}")
             if failure is None:
                 return events
             busy = failure.status == 429 or failure.code in BUSY_CODES
@@ -137,9 +154,11 @@ class Sprites:
         params = {"max_results": "500"} | ({"prefix": prefix} if prefix else {})
         while True:
             page = self.call("GET", "/sprites", params=params)[0]
-            found += page.get("sprites", [])
-            token = page.get("next_continuation_token")
-            if not page.get("has_more") or not token:
+            sprites, token = page.get("sprites"), page.get("next_continuation_token")
+            if not isinstance(sprites, list) or (page.get("has_more") and not token):
+                raise ApiError(None, "incomplete", "the list of Sprites is not complete")
+            found += cast("list[Json]", sprites)
+            if not page.get("has_more"):
                 return found
             params["continuation_token"] = str(token)
 
@@ -165,14 +184,17 @@ class Sprites:
         self.call("PUT", f"/sprites/{name}", body=body)
 
     def start(self, name: str) -> None:
-        self.call("POST", f"/sprites/{name}/start", timeout=300)
+        self.call("POST", f"/sprites/{name}/start", timeout=300, ends_with=STARTED)
 
     def checkpoint(self, name: str, checkpoint: str) -> None:
-        self.call("POST", f"/sprites/{name}/checkpoint", body={"id": checkpoint}, timeout=600)
+        body = {"id": checkpoint}
+        path = f"/sprites/{name}/checkpoint"
+        self.call("POST", path, body=body, timeout=600, ends_with={"info", "complete"})
 
     def fork(self, source: str, checkpoint: str, name: str) -> None:
         body = {"id": checkpoint, "new_sprite_name": name}
-        self.call("POST", f"/sprites/{source}/fork", body=body, timeout=600)
+        path = f"/sprites/{source}/fork"
+        self.call("POST", path, body=body, timeout=600, ends_with={"fork"})
 
     def get_rules(self, name: str) -> list[Json]:
         return self.call("GET", f"/sprites/{name}/policy/network")[0].get("rules") or []
@@ -206,6 +228,26 @@ class Sprites:
         answer = self.call("GET", f"/sprites/{name}/discovery")[0]
         return answer.get("data", answer)
 
+    def list_grants(self) -> list[Json]:
+        found: list[Json] = []
+        params: dict[str, str] = {}
+        while True:
+            page = self.call("GET", "/service-grants", params=params)[0]
+            grants = page.get("data")
+            if not isinstance(grants, list):
+                raise ApiError(None, "incomplete", "the list of service grants is missing")
+            found += cast("list[Json]", grants)
+            token = cast("Json", page.get("pagination") or {}).get("next_page_token")
+            if not token:
+                return found
+            params["page_token"] = str(token)
+
+    def list_connectors(self) -> list[Json]:
+        found = self.call("GET", "/oauth/connections")[0].get("connections")
+        if not isinstance(found, list):
+            raise ApiError(None, "incomplete", "the list of connectors is missing")
+        return cast("list[Json]", found)
+
     def create_grant(self, grant: str, service: str, source: str, target: str) -> None:
         body = {
             "id": grant,
@@ -213,21 +255,20 @@ class Sprites:
             "source": {"labels_all": [source]},
             "target": {"labels_all": [target]},
         }
-        self.call("POST", "/service-grants", body=body)
+        self.call("POST", "/service-grants", body=body, ends_with={"service_grant"})
 
-    def delete_grant(self, grant: str, service: str) -> None:
+    def delete_grant(self, grant: str, service: str) -> bool:
+        """Delete a grant, and say whether it was there."""
         try:
             self.call("DELETE", f"/service-grants/{service}/{grant}")
         except ApiError as error:
             if error.status != 404:
                 raise
+            return False
+        return True
 
-    def mint_token(self, body: Json) -> tuple[str, str]:
-        """Return the new child token and its ID. The token is redacted from then on."""
-        answer = self.call("POST", "/tokens", body=body)[0]
-        token = str(answer["token"])
+    def narrow_token(self, body: Json) -> str:
+        """Return a weaker copy of this token. Fly.io stores nothing, so none can be left behind."""
+        token = str(self.call("POST", "/tokens/attenuate", body=body)[0]["token"])
         self._redact.add(token)
-        return token, str(answer["id"])
-
-    def revoke_token(self, token_id: str) -> None:
-        self.call("DELETE", f"/tokens/{token_id}")
+        return token

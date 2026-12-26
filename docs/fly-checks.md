@@ -14,11 +14,11 @@ say something the design did not expect.
 
 | Question | Answer | Mark |
 | --- | --- | --- |
-| Copy from a template | Checkpoint the template, then fork the checkpoint. A copy gets the disk and service definitions, plus the source's labels, CPU, RAM and disk settings, network rules and automations as they are at fork time. It does not get memory, running processes, service grants or public URL settings. It starts stopped. [Forking](https://docs.fly.io/sprites/concepts/checkpoints) | documented |
+| Copy from a template | Checkpoint the template, then fork the checkpoint. A copy gets the checkpoint's disk, service definitions and automations, plus the source's labels, CPU, RAM and disk settings and network rules as they are at fork time. It does not get memory, running processes, service grants or public URL settings. It starts stopped. [Forking](https://docs.fly.io/sprites/concepts/checkpoints) | documented |
 | Set the network rules | `POST /v1/sprites/{name}/policy/network` with `{"rules":[{"domain":"*","action":"deny"}]}`. Adding the first rules cold-restarts the Sprite. [Egress policies](https://docs.fly.io/sprites/sprites-2/egress-policies) | documented |
 | Is DNS blocked? | A denied domain does not resolve, and port 53 goes through the policy proxy. The docs do not say what a query sent straight to a public resolver gets. Other ports and QUIC are blocked. [Egress policies](https://docs.fly.io/sprites/sprites-2/egress-policies) | unclear |
 | Can a copy loosen its rules? | No. They are enforced on the host, and from inside `sprite-env` gets `403 network_policy_read_only`. A token with `update` can, from outside. [Egress policies](https://docs.fly.io/sprites/sprites-2/egress-policies) | documented |
-| Get a token into a copy | Create and fork take no environment variables or secrets. Set `process.env` in the copy's service definition with `PUT /v1/sprites/{name}/services/http`. Whether that works before the first start is unclear (`lifecycle` answers). API responses that describe the Sprite can return the value, so never log them. [Service API](https://docs.fly.io/sprites/api/2026-12-01/services/create-or-replace-a-service) | documented |
+| Get a token into a copy | Create can take a service definition with `process.env`, but fork has no such field. Set `process.env` in the copy's service definition with `PUT /v1/sprites/{name}/services/http`. Whether that works before the first start is unclear (`lifecycle` answers). API responses that describe the Sprite can return the value, so never log them. [Service API](https://docs.fly.io/sprites/api/2026-12-01/services/create-or-replace-a-service) | documented |
 | App that starts by itself | A registered service starts again on every wake and in every fork, with `"restart": "always"`. The one named `http`, port 8080, is the Sprite's web server. A request waits up to 60 seconds for it. [Services](https://docs.fly.io/sprites/concepts/services) | documented |
 | Public address and who may open it | Short `https://NAME-xxxxx.sprites.app/`, long as above. Private by default: organization admins in a browser, or a token with `proxy`. A browser needs it public. A public URL passes `Authorization` to the app unless it holds a Fly.io or Sprites token. [Services](https://docs.fly.io/sprites/concepts/services) | contradicted |
 | Finding our own Sprites | `GET /v1/sprites?prefix=…` by name. Records carry labels, but the list cannot filter on them, and changing labels needs organization admin rights. [List API](https://docs.fly.io/sprites/api/2026-12-01/sprites/list-sprites) | documented |
@@ -67,14 +67,16 @@ The broker's token, from `POST /v1/tokens`, to be confirmed by `lifecycle`:
              "*": ["read", "create", "start", "destroy", "services"]}}
 ```
 
-It cannot change network rules (`update`) or URL settings. It can delete the template, which
-shares the prefix.
+It cannot change network rules (`update`) or URL settings. Whoever steals it can still do harm: it
+can delete the template, which shares the prefix, create a Sprite that is not sealed, and choose
+the program a vault runs.
 
 ## Running the checks
 
 1. Sign up at Fly.io and add a card, for $5 of usage a month.
 2. In the dashboard, open `fly.io/dashboard/ORG/sprites/tokens` and create a token with no expiry
-   and no restrictions. `lifecycle` needs that to mint a narrower one. Delete it when you are done.
+   and no restrictions, because the checks read organization-wide permissions. Delete it when
+   you are done.
 3. Give it to your shell without putting it in history or a file:
 
    ```sh
@@ -90,16 +92,17 @@ shares the prefix.
 
 It prints what it will create and asks first (`--yes` skips that), holds at most two Sprites, all
 named `blackglass-check-*`, and deletes them at the end, also after a failure or Ctrl-C. It never
-deletes anything it did not create. If it is killed outright, the next run names what is left.
+deletes anything it did not create. If Fly.io never confirms creating something, cleanup looks for
+it for a minute and then names it. If it is killed outright, the next run names what is left.
 
 | Check | A PASS means |
 | --- | --- |
 | `sealed` | From a copy, the drill's two attempts and DNS all fail, the same probe got out before the rules, and the copy cannot remove them |
-| `reachable` | A page on a copy opens without a Fly.io login, accepts a form post and receives a bearer token |
-| `separate` | A copy cannot reach another Sprite, use a connector or create a Sprite |
-| `lifecycle` | Fork, token, start and destroy work, with timings, also with the narrow token |
+| `reachable` | A private copy opens without a Fly.io login once granted, accepts a form post and receives exactly the bearer token sent |
+| `separate` | A copy cannot reach another Sprite, use a connector or create a Sprite, and no grant or connector policy in the organization admits a real vault |
+| `lifecycle` | Fork, token, start and destroy work, with timings, also with the narrow token, which is refused what it should not do |
 | `sleep` | An unused copy kept its process and its clock was right on waking. A FAIL here is expected if Fly warm-stops it; `sleep/long-timeout` checks the fix. It waits about 6 minutes |
-| `speed` | Qwen3.5 4B (4-bit, llama.cpp) answered about a page in 40 seconds or less on a fresh sealed copy. It downloads 3 GB into a Sprite |
+| `speed` | Qwen3.5 4B (4-bit, llama.cpp) answered about a page in 40 seconds or less on a fresh sealed copy, once loaded. It downloads 3 GB into a Sprite |
 
 UNKNOWN means the check could not prove either answer, and says why. The exit status is 0 if all
 passed, 1 after any FAIL, otherwise 2.
@@ -109,7 +112,7 @@ passed, 1 after any FAIL, otherwise 2.
 Most serious first.
 
 1. **The network rules are not the whole seal.** They govern connections to the internet. A service
-   grant or a connector is a separate permission, and the docs say the Fly private network connector
+   grant (which can also allow `sprite.create` or `sprite.exec`) or a connector is a separate permission, and the docs say the Fly private network connector
    ignores the rules. Whether the rules cover the connector gateway and grants is unclear. So the
    organization must have no connector that admits a vault (no "allow all sprites", no matching
    label or name prefix) and no grant with a vault's label as its source. Run `separate` again

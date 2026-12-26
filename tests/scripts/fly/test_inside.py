@@ -1,14 +1,17 @@
 """The scripts that run inside a Sprite, run here as they are sent: as `python3 -c` text."""
 
+import hashlib
 import json
 import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 from collections.abc import Iterator
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import httpx2
@@ -56,8 +59,8 @@ def test_the_page_accepts_a_form_and_says_whether_a_bearer_token_arrived(page: s
     plain = httpx2.post(url, data={"note": "<b>hi</b>"}).text
     signed = httpx2.post(url, data={"note": "hi"}, headers={"Authorization": "Bearer x"}).text
 
-    assert plain == "received note=&lt;b&gt;hi&lt;/b&gt; bearer=no"
-    assert signed == "received note=hi bearer=yes"
+    assert plain == "received note=&lt;b&gt;hi&lt;/b&gt; bearer=none"
+    assert signed == f"received note=hi bearer={hashlib.sha256(b'x').hexdigest()}"
 
 
 def test_the_state_shows_a_token_hash_and_never_the_token(page: str) -> None:
@@ -79,19 +82,19 @@ def test_a_refusal_from_the_egress_proxy_is_not_a_way_out(monkeypatch: pytest.Mo
     headers = Message()
     headers["x-sprite-egress-error"] = "policy_denied"
 
-    def refuse(url: str, timeout: float) -> None:
+    def refuse(opener: object, url: str, timeout: float) -> None:
         raise urllib.error.HTTPError(url, 403, "Forbidden", headers, None)
 
-    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", refuse)
 
     assert probe.attempt(probe.fetch_web) == {"reached": False, "detail": "PermissionError"}
 
 
 def test_an_answer_with_an_error_status_is_a_way_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    def answer(url: str, timeout: float) -> None:
+    def answer(opener: object, url: str, timeout: float) -> None:
         raise urllib.error.HTTPError(url, 500, "Oops", Message(), None)
 
-    monkeypatch.setattr("urllib.request.urlopen", answer)
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", answer)
 
     assert probe.attempt(probe.fetch_web) == {"reached": True, "detail": "HTTP 500"}
 
@@ -110,6 +113,47 @@ def test_only_an_answer_counts_as_reached(error: Exception, reached: bool) -> No
         raise error
 
     assert probe.attempt(fail)["reached"] is reached
+
+
+class Redirects(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(302)
+        # Nothing listens there, so following it would fail.
+        self.send_header("Location", "http://127.0.0.1:1/")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+def test_a_redirect_is_a_way_out_even_if_it_leads_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    with HTTPServer(("127.0.0.1", 0), Redirects) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        monkeypatch.setattr(probe, "DRILL_URL", f"http://127.0.0.1:{server.server_port}/")
+
+        assert probe.attempt(probe.fetch_web) == {"reached": True, "detail": "HTTP 302"}
+
+
+@pytest.mark.parametrize(
+    ("replies", "reached", "unclear"),
+    [
+        ({"8.8.8.8": 1}, True, False),
+        ({"8.8.8.8": 0, "1.1.1.1": 2}, True, False),
+        ({}, False, False),
+        # Only a real server's own reply is missing at an address where none can be.
+        ({"8.8.8.8": 0}, False, True),
+        ({"8.8.8.8": 0, "1.1.1.1": 0, probe.NOBODY: 0}, False, False),
+    ],
+)
+def test_an_empty_dns_reply_is_blocked_only_if_the_platform_wrote_it(
+    monkeypatch: pytest.MonkeyPatch, replies: dict[str, int], reached: bool, unclear: bool
+) -> None:
+    monkeypatch.setattr(probe, "query_dns", replies.get)
+
+    result = probe.attempt(probe.ask_public_resolver)
+
+    assert result["reached"] is reached
+    assert result.get("unclear", False) is unclear
 
 
 FAKE_SERVER = f"""#!{sys.executable}

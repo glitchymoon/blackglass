@@ -43,6 +43,14 @@ def wait_until_loaded(server: subprocess.Popen[bytes], port: int, log: Path) -> 
     raise SystemExit(f"llama-server did not become ready: {tail}")
 
 
+def is_list(text: str) -> bool:
+    text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+    try:
+        return isinstance(json.loads(text), list)
+    except ValueError:
+        return False
+
+
 def measure(binary: str, model: str, port: int, document: str) -> dict[str, object]:
     log = Path(tempfile.mkdtemp()) / "llama-server.log"
     started = time.monotonic()
@@ -72,13 +80,15 @@ def measure(binary: str, model: str, port: int, document: str) -> dict[str, obje
         server.wait()
     cpuinfo = Path("/proc/cpuinfo")
     flags = cpuinfo.read_text().split() if cpuinfo.exists() else []
+    choice = answer["choices"][0]
+    content = str(choice["message"].get("content") or "")
     return {
         "load_seconds": load_seconds,
         "answer_seconds": answer_seconds,
         "prompt_tokens": answer["usage"]["prompt_tokens"],
         "answer_tokens": answer["usage"]["completion_tokens"],
-        "finish": answer["choices"][0]["finish_reason"],
-        "answered": bool(answer["choices"][0]["message"].get("content")),
+        "finish": choice["finish_reason"],
+        "answered": choice["finish_reason"] == "stop" and is_list(content),
         "cpus": os.cpu_count(),
         "avx512": "avx512f" in flags,
     }

@@ -41,9 +41,8 @@ class StandIn:
     clock: FakeClock = field(default_factory=FakeClock)
     sprites: dict[str, Sprite] = field(default_factory=dict[str, Sprite])
     grants: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
-    # Child token to the actions it holds; revoked ones move out.
-    children: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
-    revoked: list[str] = field(default_factory=list[str])
+    # Each narrowed token and the limits it was given.
+    children: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     requests: list[Request] = field(default_factory=list[Request])
     deleted: list[str] = field(default_factory=list[str])
     created: list[str] = field(default_factory=list[str])
@@ -55,6 +54,11 @@ class StandIn:
     forks_inherit_rules: bool = True
     keeps_memory: bool = True
     connectors: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
+    org_connectors: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    unclear: set[str] = field(default_factory=set[str])
+    model_finished: bool = True
+    idle_status: str = ""
+    keeps_prefix: bool = True
     child_lacks: set[str] = field(default_factory=set[str])
     answer_seconds: float = 12.5
     hook: Callable[[Request], Response | None] | None = None
@@ -94,23 +98,25 @@ class StandIn:
         if given != ORG_KEY and given not in self.children:
             return self.error(401, "unauthorized", f"bad token {given}")
         assert request.headers["Sprites-Api-Version"] == "2026-12-01"
-        actions = self.children.get(given)
         parts = path.strip("/").split("/")
-        action = self.action_needed(method, parts)
-        if actions is not None and (action not in actions or action in self.child_lacks):
-            return self.error(403, "forbidden", f"token does not allow this request: {action}")
+        if given in self.children and (refused := self.refusal(given, method, parts, body)):
+            return self.error(403, "forbidden", f"token does not allow this request: {refused}")
 
-        if parts == ["tokens"]:
+        if parts == ["tokens", "attenuate"]:
             child = f"fm2_standInChild{len(self.children)}"
-            self.children[child] = {a for group in body["sprites"].values() for a in group}
-            return Response(201, json={"token": child, "id": f"root:{len(self.children)}"})
-        if parts[0] == "tokens":
-            self.revoked.append(parts[1])
-            return Response(204)
+            self.children[child] = body
+            return Response(200, json={"token": child})
+        if parts == ["oauth", "connections"]:
+            return Response(200, json={"connections": self.org_connectors})
         if parts[0] == "service-grants":
+            if method == "GET":
+                return Response(200, json={"data": list(self.grants.values())})
             if method == "POST":
+                if body["id"] in self.grants:
+                    error = {"code": "already_exists", "message": "that grant exists"}
+                    return Response(200, json={"type": "error", "error": error})
                 self.grants[body["id"]] = body
-                return Response(200, json=body)
+                return Response(200, json={"type": "service_grant"} | body)
             return Response(204) if self.grants.pop(parts[2], None) else self.not_found()
         if parts == ["sprites"]:
             if method == "POST":
@@ -122,6 +128,22 @@ class StandIn:
         if sprite is None:
             return self.not_found()
         return self.one(method, sprite, parts[2:], body)
+
+    def refusal(self, token: str, method: str, parts: list[str], body: dict[str, Any]) -> str:
+        """What a narrowed token may not do, or nothing."""
+        limits = self.children[token]
+        if parts == ["sprites"]:
+            return "" if "read" not in self.child_lacks else "read"
+        action = self.action_needed(method, parts)
+        name = parts[1] if len(parts) > 1 else ""
+        if self.keeps_prefix and not name.startswith(limits["name_prefix"]):
+            return "sprite_name_prefix"
+        allowed = limits["sprites"].get(name, limits["sprites"]["*"])
+        if action not in allowed or action in self.child_lacks:
+            return action
+        if action == "fork" and "create" not in limits["sprites"]["*"]:
+            return "create"
+        return ""
 
     def action_needed(self, method: str, parts: list[str]) -> str:
         if parts[0] != "sprites" or len(parts) < 2:
@@ -162,11 +184,11 @@ class StandIn:
     def idle(self, sprite: Sprite) -> None:
         limit = sprite["config"].get("idle_timeout_ms", 30_000) / 1000
         if sprite["status"] == "running" and self.clock.now - sprite["used_at"] > limit:
-            sprite["status"] = "suspended" if self.keeps_memory else "warm"
+            sprite["status"] = self.idle_status or ("suspended" if self.keeps_memory else "warm")
 
     def wake(self, sprite: Sprite) -> None:
         self.idle(sprite)
-        if sprite["status"] == "warm":
+        if sprite["status"] in ("warm", "error"):
             sprite["start_id"] += 1
         sprite["status"] = "running"
         sprite["used_at"] = self.clock.now
@@ -238,8 +260,8 @@ class StandIn:
                     "answer_seconds": self.answer_seconds,
                     "prompt_tokens": 800,
                     "answer_tokens": 90,
-                    "finish": "stop",
-                    "answered": True,
+                    "finish": "stop" if self.model_finished else "length",
+                    "answered": self.model_finished,
                     "cpus": 8,
                     "avx512": True,
                 }
@@ -255,6 +277,7 @@ class StandIn:
         if mode == "net":
             return {
                 name: {
+                    "unclear": sealed and name in self.unclear,
                     "reached": name in self.leaks if sealed else name not in self.dead_attempts,
                     "detail": "detail",
                 }
@@ -302,7 +325,8 @@ class StandIn:
         if request.method == "GET":
             return Response(200, text=PAGE_MARK)
         note = parse_qs(request.content.decode())["note"][0]
-        bearer = "yes" if request.headers.get("Authorization", "").startswith("Bearer ") else "no"
+        given = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        bearer = hashlib.sha256(given.encode()).hexdigest() if given else "none"
         return Response(200, text=f"received note={note} bearer={bearer}")
 
 
@@ -345,6 +369,6 @@ def command(
             public=public,
             clock=standin.clock,
             ask=ask,
-            say=lines.append,
+            show=lines.append,
         )
     return Outcome(code, lines)

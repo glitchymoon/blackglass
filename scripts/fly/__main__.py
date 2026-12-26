@@ -16,6 +16,6 @@ with httpx2.Client() as http, httpx2.Client() as public:
         public=public,
         clock=time,
         ask=input,
-        say=lambda line: print(line, flush=True),
+        show=lambda line: print(line, flush=True),
     )
 sys.exit(code)

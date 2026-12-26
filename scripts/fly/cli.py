@@ -28,7 +28,7 @@ def plan(run: Run, chosen: Sequence[str]) -> str:
             "opens a test page to the internet for a few seconds"
         )
     if "lifecycle" in chosen:
-        lines.append("  a child token that lasts 15 minutes, revoked afterwards")
+        lines.append("  a weaker copy of your token, which stops working after 15 minutes")
     if "speed" in chosen:
         lines.append(f"  downloads of llama.cpp {LLAMA_BUILD} and {MODEL_FILE} (3 GB) in a Sprite")
     lines.append(
@@ -68,9 +68,14 @@ def main(
     public: httpx2.Client,
     clock: Clock,
     ask: Callable[[str], str],
-    say: Callable[[str], None],
+    show: Callable[[str], None],
 ) -> int:
     """Run the command line, returning 0 for all PASS, 1 for any FAIL and 2 otherwise."""
+    redact = Redactor()
+
+    def say(text: str) -> None:
+        show(redact(text))
+
     parser = argparse.ArgumentParser(
         prog="python -m scripts.fly", description="Check what Blackglass needs from Fly.io Sprites."
     )
@@ -82,15 +87,17 @@ def main(
         say(f"Set {AUTH_VARIABLE} to a Sprites token first. See docs/fly-checks.md.")
         return 2
 
-    redact = Redactor()
     api = Sprites(http, token, redact, clock)
-    run = Run(api, clock, secrets.token_hex(3))
+    run = Run(api, clock, secrets.token_hex(4))
     chosen = list(CHECKS) if options.check == "all" else [options.check]
 
     try:
         others = api.list_sprites()
     except ApiError as error:
         say(f"Cannot list Sprites, so nothing was created: {error}")
+        return 2
+    if any(str(s.get("name")).startswith(run.label) for s in others):
+        say("The random name for this run is taken, so nothing was created. Run it again.")
         return 2
     left = [str(s.get("name")) for s in others if str(s.get("name")).startswith(PREFIX)]
     if left:
@@ -130,7 +137,7 @@ def main(
             for number, handler in previous.items():
                 signal.signal(number, handler)
         for problem in problems:
-            say(f"NOT REMOVED: {redact(problem)}")
+            say(f"NOT REMOVED: {problem}")
         if not problems:
             say("Nothing from this run is left.")
     if interrupted:

@@ -228,6 +228,77 @@ def test_a_name_that_already_exists_is_not_ours_to_delete() -> None:
     assert standin.deleted == []
 
 
+def test_a_grant_that_already_exists_is_not_ours_to_delete() -> None:
+    standin = StandIn()
+    standin.grants[f"{PREFIX}bbbbbb-public"] = {"id": "someone else's"}
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        run = Run(Sprites(http, ORG_KEY, Redactor(), standin.clock), standin.clock, "bbbbbb")
+
+        with pytest.raises(ApiError, match="already_exists"):
+            run.grant("public", "http", "a", "b")
+        assert run.cleanup() == []
+
+    assert len(standin.grants) == 1
+
+
+def late(standin: StandIn, path: str, seconds: float) -> None:
+    """Make the platform finish one create long after it was cut off."""
+    waiting: list[tuple[float, Request]] = []
+
+    def hook(request: Request) -> Response | None:
+        if waiting and standin.clock.now >= waiting[0][0]:
+            standin.api(waiting.pop()[1])
+        if request.method == "POST" and request.url.path == path:
+            waiting.append((standin.clock.now + seconds, request))
+            raise KeyboardInterrupt
+        return None
+
+    standin.hook = hook
+
+
+@pytest.mark.parametrize("path", ["/v1/sprites", "/v1/service-grants"])
+def test_something_that_appears_during_cleanup_is_removed(path: str) -> None:
+    standin = StandIn()
+    late(standin, path, seconds=20)
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert standin.created
+    assert standin.sprites == {}
+    assert standin.grants == {}
+    assert outcome.lines[-1] == "Nothing from this run is left."
+
+
+@pytest.mark.parametrize("path", ["/v1/sprites", "/v1/service-grants"])
+def test_something_that_may_still_appear_is_named(path: str) -> None:
+    standin = StandIn()
+    late(standin, path, seconds=10_000)
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert "never confirmed creating it" in outcome.output
+    assert "Nothing from this run is left." not in outcome.output
+
+
+def test_a_token_in_an_error_code_is_not_printed() -> None:
+    standin = StandIn()
+    standin.hook = lambda r: Response(500, json={"error": {"code": ORG_KEY, "message": "x"}})
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "[token]" in outcome.output
+    assert ORG_KEY not in outcome.output
+
+
+def test_a_list_that_is_not_complete_stops_the_run() -> None:
+    standin = StandIn(hook=lambda request: Response(200, json={"has_more": True, "sprites": []}))
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "nothing was created" in outcome.output
+    assert standin.created == []
+
+
 def test_waits_when_the_api_says_it_is_busy() -> None:
     standin = StandIn()
     limited = Response(429, headers={"Retry-After": "30"}, json={"error": "rate_limited"})

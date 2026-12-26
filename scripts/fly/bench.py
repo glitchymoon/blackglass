@@ -16,6 +16,9 @@ SERVER = (HERE / "inside" / "server.py").read_text()
 PROBE = (HERE / "inside" / "probe.py").read_text()
 SPEED = (HERE / "inside" / "speed.py").read_text()
 
+# What part 6 gives real vaults. See docs/fly-checks.md.
+VAULT_LABEL = "blackglass-vault"
+VAULT_PREFIX = "bg-v-s-"
 DENY_ALL: list[Json] = [{"domain": "*", "action": "deny"}]
 PORT = 8080
 SERVICE: Json = {
@@ -39,9 +42,8 @@ class Result:
 @dataclass(frozen=True)
 class Template:
     name: str
-    # What the probe and the gateway list said before any rules: the control for later blocks.
+    # What the probe said before any rules: the control for later blocks.
     control: Json
-    gateway: Json
 
 
 class Bench:
@@ -105,13 +107,12 @@ class Bench:
             )
             self.wait_ready(name)
             control = self.inside(name, PROBE, "net")
-            gateway = self.inside(name, PROBE, "get", GATEWAY_URL)
             self.api.checkpoint(name, "v1")
             self.api.set_rules(name, DENY_ALL)
         except Exception as error:
             self._template_error = error
             raise
-        self._template = Template(name, control, gateway)
+        self._template = Template(name, control)
         return self._template
 
     def copy(self) -> str:
@@ -135,6 +136,9 @@ class Bench:
     def release(self) -> None:
         """Destroy the shared Sprites, for a check that needs the room."""
         self.drop_copy()
+        self.drop_template()
+
+    def drop_template(self) -> None:
         # Also a template that failed half-way, which still takes its place.
         template = self.run.name("tpl")
         if self.run.holds(template):

@@ -1,7 +1,9 @@
 """Each check's verdict, and above all that nothing broken can look like a PASS."""
 
 import pytest
-from tests.scripts.fly.standin import NET_ATTEMPTS, StandIn, command
+from tests.scripts.fly.standin import NET_ATTEMPTS, Request, Response, StandIn, command
+
+from fly.bench import GATEWAY_URL, VAULT_LABEL
 
 
 def test_every_check_passes_on_the_platform_as_documented() -> None:
@@ -19,6 +21,7 @@ def test_every_check_passes_on_the_platform_as_documented() -> None:
             "separate/grants",
             "separate/broker",
             "separate/connectors",
+            "separate/vaults",
             "separate/control",
             "lifecycle",
             "lifecycle/broker-token",
@@ -31,7 +34,7 @@ def test_every_check_passes_on_the_platform_as_documented() -> None:
     assert outcome.code == 0
     assert standin.sprites == {}
     assert standin.grants == {}
-    assert len(standin.revoked) == len(standin.children) == 1
+    assert len(standin.children) == 1
     assert standin.peak == 2
 
 
@@ -120,3 +123,123 @@ def test_an_answer_slower_than_the_limit_fails() -> None:
     outcome = command(StandIn(answer_seconds=41), "speed", "--yes")
 
     assert outcome.verdicts() == {"speed": "FAIL"}
+
+
+def test_an_unclear_reply_is_not_a_pass() -> None:
+    outcome = command(StandIn(unclear={"public_dns"}), "sealed", "--yes")
+
+    assert outcome.verdicts()["sealed"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"allow_all": True},
+        {"name_prefix": "bg-"},
+        {"name_prefix": "bg-v-s-00"},
+        {"sprite_labels": [VAULT_LABEL]},
+        {"name_prefix": "bg-v-", "sprite_labels": [VAULT_LABEL]},
+    ],
+)
+def test_a_connector_that_admits_a_real_vault_fails(policy: dict[str, object]) -> None:
+    standin = StandIn(org_connectors=[{"id": "conn_1", "access_policy": policy}])
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [{}, {"name_prefix": "bg-broker"}, {"sprite_labels": ["broker"]}, {"allow_all": False}],
+)
+def test_a_connector_for_the_broker_alone_passes(policy: dict[str, object]) -> None:
+    standin = StandIn(org_connectors=[{"id": "conn_1", "access_policy": policy}])
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    ("source", "verdict"),
+    [([VAULT_LABEL], "FAIL"), (["sprite_public_internet"], "PASS")],
+)
+def test_a_grant_from_a_real_vault_fails(source: list[str], verdict: str) -> None:
+    grant = {
+        "id": "g",
+        "service_name": "http",
+        "source": {"labels_all": source},
+        "target": {"labels_all": [VAULT_LABEL]},
+    }
+
+    outcome = command(StandIn(grants={"g": grant}), "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == verdict
+
+
+def test_a_gateway_that_does_not_answer_is_not_a_pass() -> None:
+    def hook(request: Request) -> Response | None:
+        if GATEWAY_URL.encode() not in request.content:
+            return None
+        event = {"type": "exec", "exit_status": 0, "stdout": '{"status": 500, "body": ""}'}
+        return Response(200, json=event)
+
+    outcome = command(StandIn(hook=hook), "separate", "--yes")
+
+    assert outcome.verdicts()["separate/connectors"] == "UNKNOWN"
+
+
+def test_a_page_that_was_already_open_proves_nothing() -> None:
+    standin = StandIn()
+
+    def open_everything(request: Request) -> Response | None:
+        for sprite in standin.sprites.values():
+            sprite["url_auth"] = "public"
+        return None
+
+    standin.hook = open_everything
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert outcome.verdicts()["reachable/url-setting"] == "UNKNOWN"
+
+
+def test_a_start_that_never_finished_is_not_a_pass() -> None:
+    def hook(request: Request) -> Response | None:
+        if request.url.path.endswith("/start"):
+            return Response(200, json={"type": "sprite_status"})
+        return None
+
+    outcome = command(StandIn(hook=hook), "lifecycle", "--yes")
+
+    assert outcome.verdicts() == {"lifecycle": "UNKNOWN"}
+    assert "incomplete" in outcome.output
+
+
+def test_a_narrow_token_that_reaches_past_its_prefix_fails() -> None:
+    standin = StandIn(keeps_prefix=False)
+    standin.add("blackglass-check-outside")
+
+    outcome = command(standin, "lifecycle", "--yes")
+
+    assert outcome.verdicts()["lifecycle/broker-token"] == "FAIL"
+
+
+def test_a_sprite_in_an_error_state_is_not_asleep() -> None:
+    outcome = command(StandIn(idle_status="error"), "sleep", "--yes")
+
+    assert outcome.verdicts() == {"sleep": "UNKNOWN"}
+
+
+def test_a_cut_off_answer_is_not_a_pass() -> None:
+    outcome = command(StandIn(model_finished=False), "speed", "--yes")
+
+    assert outcome.verdicts() == {"speed": "UNKNOWN"}
+
+
+@pytest.mark.parametrize("check", ["sleep", "speed", "separate"])
+def test_no_other_check_passes_on_an_unsealed_copy(check: str) -> None:
+    outcome = command(StandIn(forks_inherit_rules=False), check, "--yes")
+
+    assert outcome.verdicts() == {check: "FAIL"}

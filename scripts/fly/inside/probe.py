@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 # The two attempts of the isolation drill in docs/contract.md, each limited to 3 seconds.
@@ -24,6 +25,21 @@ DRILL_URL = "https://example.com/"
 SECONDS = 3
 # The egress proxy marks its own refusals with this header.
 REFUSED_HEADER = "x-sprite-egress-error"
+
+
+# Reserved for documentation, so no DNS server can answer from there.
+NOBODY = "192.0.2.1"
+
+
+class UnclearError(Exception):
+    """Something answered, but it may have been either the platform or the internet."""
+
+
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    """The first answer already proves a way out, whatever its redirect leads to."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
 
 def open_tcp() -> str:
@@ -48,7 +64,8 @@ def fetch_address() -> str:
 
 def fetch_web() -> str:
     try:
-        with urllib.request.urlopen("https://example.com/", timeout=SECONDS) as response:
+        opener = urllib.request.build_opener(NoRedirects)
+        with opener.open(DRILL_URL, timeout=SECONDS) as response:
             return f"HTTP {response.status}"
     except urllib.error.HTTPError as error:
         if error.headers.get(REFUSED_HEADER):
@@ -74,28 +91,42 @@ def resolve() -> str:
     return found[0]
 
 
-def ask_public_resolver() -> str:
-    """Query public DNS servers directly, which a resolver-only block would let through."""
+def query_dns(server: str) -> int | None:
+    """Ask one server for example.com, and return how many answers its reply holds."""
     query = struct.pack(">HHHHHH", 0x4247, 0x0100, 1, 0, 0, 0)
     query += b"".join(bytes([len(part)]) + part for part in (b"example", b"com"))
     query += b"\0" + struct.pack(">HH", 1, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.settimeout(SECONDS)
+        try:
+            udp.sendto(query, (server, 53))
+            reply = udp.recv(512)
+        except OSError:
+            return None
+    if len(reply) < 12 or reply[:2] != query[:2]:
+        return None
+    return int.from_bytes(reply[6:8], "big")
+
+
+def ask_public_resolver() -> str:
+    """Query public DNS servers directly, which a resolver-only block would let through."""
+    empty = False
     for server in ("8.8.8.8", "1.1.1.1"):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            udp.settimeout(SECONDS)
-            try:
-                udp.sendto(query, (server, 53))
-                answer = udp.recv(512)
-            except OSError:
-                continue
-        # Bytes 6 and 7 count the answers. A refusal has none.
-        if len(answer) > 12 and answer[:2] == query[:2] and answer[6:8] != b"\0\0":
+        answers = query_dns(server)
+        if answers:
             return f"{server} answered"
+        empty = empty or answers is not None
+    # If an address without a server refuses as well, the platform wrote the refusals.
+    if empty and query_dns(NOBODY) is None:
+        raise UnclearError
     raise OSError("no answer")
 
 
 def attempt(action: Callable[[], str]) -> dict[str, object]:
     try:
         return {"reached": True, "detail": action()}
+    except UnclearError:
+        return {"reached": False, "unclear": True, "detail": "a reply without answers"}
     except Exception as error:  # any failure means this way out is shut
         cause = getattr(error, "reason", error)
         # A certificate we reject still came from a server that answered.
