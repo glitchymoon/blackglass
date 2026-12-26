@@ -1,11 +1,29 @@
+from datetime import UTC, datetime
+
 from fastapi import Depends, FastAPI
 
+from vault.clues import ClueSettings, LocalClueFinder
+from vault.drill import NetworkDrill
+from vault.engine import MaskingEngine
 from vault.errors import register_error_handlers
+from vault.pages import STATIC_PATH, Pages, static_files
 from vault.routers import health
+from vault.session import SessionSettings, create_gate
 from vault.settings import get_settings
+from vault.tickets import create_ticket_verifier
 
 
 def create_app() -> FastAPI:
+    """One vault for one session, whose 30 minutes start now."""
+    gate = create_gate(
+        settings=SessionSettings(),  # pyright: ignore[reportCallIssue]
+        engine=MaskingEngine(),
+        clue_finder=LocalClueFinder(ClueSettings()),
+        renderer=Pages(),
+        drill=NetworkDrill(),
+        ticket_verifier=create_ticket_verifier,
+        clock=lambda: datetime.now(UTC),
+    )
     app = FastAPI(
         title="Blackglass vault API",
         # The docs pages load scripts from a public CDN into the browser that shows documents.
@@ -18,4 +36,8 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(gate.router)
+    app.mount(STATIC_PATH, static_files)
+    # Last, so that it covers every route and file.
+    app.add_middleware(gate.middleware)
     return app
