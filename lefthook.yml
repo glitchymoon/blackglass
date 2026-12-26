@@ -1,0 +1,17 @@
+# Installed by `just setup`. https://lefthook.dev
+pre-commit:
+  jobs:
+    - name: ruff-format
+      glob: "*.{py,pyi,md}" # Ruff also formats Python inside Markdown
+      run: uv run --frozen ruff format --check --force-exclude {staged_files}
+    - name: ruff-lint
+      glob: "*.{py,pyi}"
+      run: uv run --frozen ruff check --force-exclude {staged_files}
+    - name: gitleaks
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+
+pre-push:
+  jobs:
+    - name: no-direct-push-to-main
+      run: sh scripts/block_main_push.sh
+      use_stdin: true
