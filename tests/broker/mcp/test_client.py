@@ -255,3 +255,45 @@ def test_other_http_calls_are_still_logged(caplog: pytest.LogCaptureFixture) -> 
 
     assert "somewhere.test" in caplog.text
     assert "vault-made-up" not in caplog.text
+
+
+def test_calls_to_one_vault_wait_for_each_other_and_others_do_not() -> None:
+    async def run() -> None:
+        running: dict[str, int] = {}
+        peak: dict[str, int] = {}
+
+        async def slow(sent: httpx2.Request) -> httpx2.Response:
+            host = sent.url.host
+            running[host] = running.get(host, 0) + 1
+            peak[host] = max(peak.get(host, 0), running[host])
+            await asyncio.sleep(0.02)
+            running[host] -= 1
+            return httpx2.Response(200, json={"status": "in_review"})
+
+        vaults = HttpVaultClient(httpx2.MockTransport(slow))
+        other = VaultAccess("https://other.test", TOKEN)
+        async with asyncio.timeout(5):
+            await asyncio.gather(*(vaults.release(vault) for vault in [VAULT, other] * 10))
+
+        assert peak == {"vault-made-up.test": 2, "other.test": 2}
+
+    asyncio.run(run())
+
+
+def test_waiting_for_a_place_counts_against_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "_CALL_DEADLINE", 0.1)
+
+    async def run() -> None:
+        async def hang(_: httpx2.Request) -> httpx2.Response:
+            await asyncio.sleep(60)
+            raise AssertionError
+
+        vaults = HttpVaultClient(httpx2.MockTransport(hang))
+        async with asyncio.timeout(5):
+            results = await asyncio.gather(
+                *(vaults.release(VAULT) for _ in range(6)), return_exceptions=True
+            )
+
+        assert [type(result) for result in results] == [VaultUnavailableError] * 6
+
+    asyncio.run(run())

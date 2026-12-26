@@ -450,8 +450,6 @@ def test_an_answer_cannot_be_sent_before_approval() -> None:
         ("request_document", {"description": "", "task": "Check."}),
         ("request_document", {"description": "the contract", "task": ""}),
         ("request_document", {"description": "x" * 501, "task": "Check."}),
-        ("submit_answer", {"session_id": "x", "answer": ""}),
-        ("submit_answer", {"session_id": "x", "answer": "x" * 200_001}),
     ],
 )
 def test_bad_arguments_stop_before_anything_happens(tool: str, arguments: dict[str, str]) -> None:
@@ -460,6 +458,22 @@ def test_bad_arguments_stop_before_anything_happens(tool: str, arguments: dict[s
             assert (await ai.call_tool(tool, arguments)).is_error
             assert not broker.source.fetched
             assert not broker.manager.accesses
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("answer", ["", "x" * 200_001])
+def test_a_bad_answer_never_reaches_the_vault(answer: str) -> None:
+    async def run() -> None:
+        async with Harness().serving() as broker, broker.ai() as ai:
+            session_id = await request(ai)
+            broker.vault(session_id).approve("Approved.")
+
+            assert (
+                await ai.call_tool("submit_answer", {"session_id": session_id, "answer": answer})
+            ).is_error
+            assert broker.vault(session_id).answer is None
+            await call(ai, "submit_answer", session_id=session_id, answer="Fine.")
 
     asyncio.run(run())
 
