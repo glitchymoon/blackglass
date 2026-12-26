@@ -60,13 +60,13 @@ convention = "google"
 
 [tool.pyright]
 include = ["broker", "contracts", "scripts", "tests", "vault"]
-extraPaths = ["broker/src", "contracts/src", "scripts", "vault/src"]
+extraPaths = [".", "broker/src", "contracts/src", "scripts", "vault/src"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = [".", "scripts"]
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
 filterwarnings = ["error"]

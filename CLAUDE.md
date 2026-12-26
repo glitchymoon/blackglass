@@ -10,9 +10,11 @@ approved. This repository is an early scaffold: the apps only answer `GET /healt
 | `broker/` | MCP endpoint, login, file fetch, vault lifecycle. Never opens document text. |
 | `vault/` | Sealed, one per session. Detects and masks, serves review, restores names. |
 | `contracts/` | The only code both import: the API contract. |
-| `policies/`, `demo/`, `docs/` | Empty for now. |
+| `docs/contract.md` | API rules, status flow, and who owns which files. Read it first. |
+| `demo/` | The made-up sample all tests use. |
+| `policies/` | Empty for now. |
 | `scripts/` | Dev server, worktree cleanup, push guard. |
-| `tests/` | All tests, one folder per package, plus the boundary test. |
+| `tests/` | All tests, one folder per package. `tests/fakes/` stands in for either side. |
 
 A uv workspace: each of the first three is its own package with its own dependencies, sharing
 one lockfile. Add a dependency with `uv add --package <name> <dependency>`.
@@ -29,7 +31,8 @@ it is exactly what CI runs. `just --list` shows the rest.
 - Tickets must not reach logs: uvicorn's access log records query strings, and it logs unhandled
   exceptions with their message. Fix both before adding the review page or `/ingest`.
 - No real client data anywhere: tests, demo files and examples use made-up samples only.
-- The vault makes no outbound network calls. No HTTP clients, telemetry exporters or SDKs that
+- The vault makes no outbound network calls, except the local model on loopback and the isolation
+  drill, which makes the two attempts in `docs/contract.md` and sends no session data. No HTTP clients, telemetry exporters or SDKs that
   phone home in `vault/`.
 - `broker` and `vault` never import each other. `tests/test_boundaries.py` enforces it.
 - A change to `contracts/` needs the agreement of both owners, broker and vault.

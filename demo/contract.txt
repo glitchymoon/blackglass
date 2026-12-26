@@ -1,0 +1,13 @@
+SERVICES AGREEMENT (FICTIONAL SAMPLE)
+
+This agreement is between Acme Corp and Northwind Partners.
+Acme Corp runs the only children's hospital in Leeds.
+
+1. Fees. Acme Corp will pay Northwind Partners $2,000,000 in two equal parts.
+   The second part, $1,000,000, is due only if the new ward opens on time.
+2. Contact. The project lead is John Smith (john.smith@acme.example, +44 113 496 0123).
+3. Late delivery. Northwind Partners pays $50,000 for each week of delay, with no upper limit.
+4. Ending early. Acme Corp may leave with 14 days' notice. Northwind Partners may not leave early.
+5. Access. The shared portal password: sample-winter-lamp
+
+Signed for Acme Corp: John Smith
