@@ -25,10 +25,6 @@ on Fly.io.
 | Security and code rules | `CLAUDE.md`, `.claude/rules/` |
 | Commands, hooks, worktrees | `CONTRIBUTING.md` |
 
-All but the last two rows arrive with
-[pull request #1](https://github.com/glitchymoon/blackglass/pull/1). Until it is merged they may
-still change, so read them there but start only part F.
-
 ## Set up
 
 ```sh
@@ -54,18 +50,18 @@ Each part is one branch and one pull request, and stays inside its own files.
 | Part | Files | Can start | Suggested model |
 | --- | --- | --- | --- |
 | F Fly.io checks | `scripts/fly/` | Now | Sonnet 5.6 |
-| 4 Login and tickets | `broker/src/broker/login/`, `vault/src/vault/tickets/` | After #1 | Opus 5.6 |
-| 5 MCP connector | `broker/src/broker/mcp/` | After #1 | Sonnet 5.6 |
+| 4 Login and tickets | `broker/src/broker/login/`, `vault/src/vault/tickets/` | Now | Opus 5.6 |
+| 5 MCP connector | `broker/src/broker/mcp/` | Now | Sonnet 5.6 |
 | 6 Create and destroy vaults | `broker/src/broker/vaults/` | After F passes | GPT-6.2 Sol |
-| 7 Box fetch | `broker/src/broker/box/` | After #1 | Sonnet 5.6 |
+| 7 Box fetch | `broker/src/broker/box/` | Now | Sonnet 5.6 |
 | 10 Receipt page | `broker/src/broker/receipts/` | After 4 | Sonnet 5.6 |
 
-Parts 4, 5 and 7 can run at the same time.
+F, 4, 5 and 7 can all run at the same time.
 
 ```text
 F Fly.io checks ------> 6 create + destroy --+
                                              |
-#1 merged --+--> 4 login ---> 10 receipt ----+--> deploy, full flow on Fly.io
+start ------+--> 4 login ---> 10 receipt ----+--> deploy, full flow on Fly.io
             +--> 5 MCP connector ------------+
             +--> 7 Box fetch ----------------+
 ```
@@ -92,7 +88,7 @@ memory. Start at <https://docs.fly.io/sprites/index.md>.
 
 ### 4. Login and tickets
 
-One simple employee login, the page that posts a ticket to the vault, and the vault's ticket check.
+The list of employees, one simple login, the page that posts a ticket to the vault, and the vault's ticket check.
 
 - **Done when:** expired, reused, forged and wrong-person tickets all fail, and someone without the
   employee's login cannot get a ticket.
