@@ -236,6 +236,14 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
         sends(b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n" + clues("Golden Kettle")),
         sends(b"HTTP/1.1 200 OK\r\nContent-Length 9999\r\n\r\n" + clues("Golden Kettle")),
         sends(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + clues("Golden Kettle")),
+        sends(
+            b"HTTP/1.1 200 OK\r\nX-Model: ok\nTransfer-Encoding: chunked\r\n\r\n"
+            + clues("Golden Kettle")
+        ),
+        sends(
+            b"HTTP/1.1 200 OK\r\nContent-Length:\x0b%d\r\n\r\n" % len(clues("Golden Kettle"))
+            + clues("Golden Kettle")
+        ),
         sends(b"NOTHTTP 200 OK\r\n\r\n" + clues("Golden Kettle")),
     ],
     ids=[
@@ -258,6 +266,8 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
         "reply cut off",
         "broken header",
         "chunks",
+        "chunks behind a bare newline",
+        "control character in the length",
         "not HTTP",
     ],
 )
