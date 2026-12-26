@@ -1,0 +1,13 @@
+SERVICES AGREEMENT (FICTIONAL SAMPLE)
+
+This agreement is between [COMPANY_1] and [COMPANY_2].
+[COMPANY_1] runs a hospital.
+
+1. Fees. [COMPANY_1] will pay [COMPANY_2] [AMOUNT_1] in two equal parts.
+   The second part, [AMOUNT_2], is due only if the new ward opens on time.
+2. Contact. The project lead is [PERSON_1] ([EMAIL_1], [PHONE_1]).
+3. Late delivery. [COMPANY_2] pays [AMOUNT_3] for each week of delay, with no upper limit.
+4. Ending early. [COMPANY_1] may leave with 14 days' notice. [COMPANY_2] may not leave early.
+5. Access. The shared portal password: [SECRET_1]
+
+Signed for [COMPANY_1]: [PERSON_1]

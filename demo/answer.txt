@@ -1,0 +1,7 @@
+Main risks for [COMPANY_2]:
+
+- Delay costs [AMOUNT_3] a week with no upper limit.
+- [AMOUNT_2] depends on the ward opening on time.
+- [COMPANY_1] can leave with 14 days' notice, but [COMPANY_2] cannot leave early.
+
+Ask [PERSON_1] to agree a cap on delay costs, and change the portal password ([SECRET_1]).

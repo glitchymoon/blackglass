@@ -1,0 +1,7 @@
+Main risks for Northwind Partners:
+
+- Delay costs $50,000 a week with no upper limit.
+- $1,000,000 depends on the ward opening on time.
+- Acme Corp can leave with 14 days' notice, but Northwind Partners cannot leave early.
+
+Ask John Smith to agree a cap on delay costs, and change the portal password ([SECRET_1]).
