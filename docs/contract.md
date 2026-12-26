@@ -1,7 +1,7 @@
 # Contract between broker and vault
 
 The types live in `contracts/`. `tests/test_vault_contract.py` runs these rules against the fake
-vault, and must run them against the real one too. A change here needs both owners.
+vault, and must run them against the real one too. A change here needs both developers. `docs/handoff.md` says who builds which part.
 
 ## AI tool to broker
 
