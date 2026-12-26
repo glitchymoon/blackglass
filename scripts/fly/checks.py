@@ -332,11 +332,14 @@ def source_labels(grant: Json) -> set[str]:
 
 def separate_vaults(bench: Bench) -> None:
     """Read the organization's permissions for real vaults, whose names and label differ."""
-    # A future vault, and the template and vaults that exist now, whatever labels they have.
-    vaults = [(VAULT_PREFIX, {VAULT_LABEL})] + [
+    existing = [
         (str(sprite.get("name")), set(cast("list[str]", sprite.get("labels") or [])))
         for sprite in bench.api.list_sprites(NAMESPACE)
     ]
+    # A future vault gets its template's labels, whatever they are by then.
+    templates = [labels for name, labels in existing if not name.startswith(VAULT_PREFIX)]
+    future = [(VAULT_PREFIX, {VAULT_LABEL} | labels) for labels in templates or [set[str]()]]
+    vaults = future + existing
     grants, connectors = bench.api.list_grants(), bench.api.list_connectors()
     ways = {
         f"service grant {grant.get('id')} ({name})"
@@ -356,8 +359,8 @@ def separate_vaults(bench: Bench) -> None:
         bench.report(
             "separate/vaults",
             "PASS",
-            f"no service grant or connector admits a Sprite named {VAULT_PREFIX}* with only the "
-            f"label {VAULT_LABEL}, or any {NAMESPACE}* Sprite that exists now",
+            f"no service grant or connector admits a Sprite named {VAULT_PREFIX}* with the label "
+            f"{VAULT_LABEL} and its template's labels, or any {NAMESPACE}* Sprite that exists now",
         )
 
 
@@ -498,7 +501,7 @@ def lifecycle(bench: Bench) -> None:
             if not error.denied:
                 raise
             seen_names = []
-        if not all(name.startswith(bench.run.label) for name in seen_names):
+        if not all(name.startswith(bench.run.name("")) for name in seen_names):
             strays = True
 
     step("destroy", bench.drop_copy)
@@ -506,7 +509,7 @@ def lifecycle(bench: Bench) -> None:
     problems: list[str] = []
     if not denies_all(rules):
         problems.append("the copy did not inherit the deny-all rule")
-    if copy not in listed or not all(name.startswith(bench.run.label) for name in listed):
+    if copy not in listed or not all(name.startswith(bench.run.name("")) for name in listed):
         problems.append("listing by name prefix did not show the copy, or showed others")
     if seen != hashlib.sha256(token.encode()).hexdigest():
         problems.append("the app did not get VAULT_BROKER_TOKEN from its service definition")

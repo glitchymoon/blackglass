@@ -299,3 +299,41 @@ def test_a_checkpoint_that_only_started_is_not_used() -> None:
     outcome = command(StandIn(hook=hook), "sealed", "--yes")
 
     assert outcome.verdicts() == {"sealed": "UNKNOWN"}
+
+
+def test_a_checkpoint_with_a_longer_id_is_not_ours() -> None:
+    def hook(request: Request) -> Response | None:
+        if request.url.path.endswith("/checkpoint"):
+            return Response(200, json={"type": "info", "data": "ID: v1-other"})
+        return None
+
+    outcome = command(StandIn(hook=hook), "sealed", "--yes")
+
+    assert outcome.verdicts() == {"sealed": "UNKNOWN"}
+
+
+def test_a_connector_for_vaults_with_a_label_only_the_template_has_fails() -> None:
+    policy = {"name_prefix": "bg-v-s-", "sprite_labels": ["team-legal"]}
+    standin = StandIn(org_connectors=[{"id": "conn_1", "access_policy": policy}])
+    standin.add("bg-v-template", labels=[VAULT_LABEL, "team-legal"])
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == "FAIL"
+
+
+def test_a_name_that_only_starts_like_this_run_is_outside_the_narrow_token() -> None:
+    standin = StandIn(lists_all=True)
+
+    def hook(request: Request) -> Response | None:
+        if standin.children and standin.created:
+            label = standin.created[0].rsplit("-", 1)[0]
+            if f"{label}0-app" not in standin.sprites:
+                standin.add(f"{label}0-app")
+        return None
+
+    standin.hook = hook
+
+    outcome = command(standin, "lifecycle", "--yes")
+
+    assert outcome.verdicts()["lifecycle/broker-token"] == "FAIL"

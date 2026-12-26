@@ -54,16 +54,12 @@ class Run:
                 self._unsure.discard(name)
                 self.destroy(name)
                 return True
-        # Its place is free again, and cleanup still looks for it.
-        self.absent(name)
+        # It may still appear, so it keeps its place until cleanup has looked again.
         return False
 
     def never_made(self, name: str) -> None:
+        """Free the place of a claimed Sprite. It stays ours, in case it appears late."""
         self._unsure.discard(name)
-        self.absent(name)
-
-    def absent(self, name: str) -> None:
-        """A claimed Sprite was not made. It stays ours, in case it appears late."""
         self._live.remove(name)
 
     def _failed(self, name: str, error: ApiError, *, first: bool) -> None:

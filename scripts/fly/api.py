@@ -190,7 +190,8 @@ class Sprites:
         body = {"id": checkpoint}
         path = f"/sprites/{name}/checkpoint"
         last = self.call("POST", path, body=body, timeout=600, ends_with={"info", "complete"})[-1]
-        if not re.search(rf"\bID:\s*{re.escape(checkpoint)}\b", str(last.get("data"))):
+        named = re.search(r"\bID:\s*(\S+)", str(last.get("data")))
+        if not named or named[1] != checkpoint:
             raise ApiError(None, "incomplete", "the answer did not name the checkpoint")
 
     def fork(self, source: str, checkpoint: str, name: str) -> None:

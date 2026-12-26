@@ -280,7 +280,8 @@ def test_something_that_may_still_appear_is_named(path: str) -> None:
     assert "Nothing from this run is left." not in outcome.output
 
 
-def test_a_sprite_the_copy_made_late_is_removed_and_kept_its_place() -> None:
+@pytest.mark.parametrize("delay", [20, 70, 100])
+def test_a_sprite_the_copy_made_late_is_removed_and_kept_its_place(delay: int) -> None:
     standin = StandIn()
     due: list[tuple[float, str]] = []
 
@@ -291,7 +292,7 @@ def test_a_sprite_the_copy_made_late_is_removed_and_kept_its_place() -> None:
             standin.add(name)
         if b"sprite create" in request.content:
             command_line = json.loads(request.content)["argv"][2]
-            due.append((standin.clock.now + 20, command_line.split()[3]))
+            due.append((standin.clock.now + delay, command_line.split()[3]))
             raise httpx2.ReadTimeout("slow", request=request)
         return None
 
