@@ -297,3 +297,38 @@ def test_waiting_for_a_place_counts_against_the_deadline(monkeypatch: pytest.Mon
         assert [type(result) for result in results] == [VaultUnavailableError] * 6
 
     asyncio.run(run())
+
+
+def test_a_receipt_does_not_wait_for_slow_reads() -> None:
+    async def run() -> None:
+        reading = asyncio.Event()
+        fake = FakeVault(TOKEN)
+        broker = FakeBroker()
+        await HttpVaultClient(httpx2.ASGITransport(app=fake.app)).ingest(
+            VAULT, broker.ingest_request()
+        )
+        real = httpx2.ASGITransport(app=fake.app)
+
+        async def slow_release(sent: httpx2.Request) -> httpx2.Response:
+            if sent.url.path == "/release":
+                reading.set()
+                await asyncio.sleep(60)
+            return await real.handle_async_request(sent)
+
+        vaults = HttpVaultClient(httpx2.MockTransport(slow_release))
+        reads = [asyncio.create_task(vaults.release(VAULT)) for _ in range(5)]
+        await reading.wait()
+        async with asyncio.timeout(1):
+            assert (await vaults.receipt(VAULT)).session_id == broker.session_id
+        for read in reads:
+            read.cancel()
+        await asyncio.wait(reads)
+
+    asyncio.run(run())
+
+
+def test_a_receipt_has_its_own_small_limit() -> None:
+    vaults = mocked(lambda _: httpx2.Response(200, content=b" " * (client.MAX_RECEIPT_BYTES + 1)))
+
+    with pytest.raises(VaultUnavailableError):
+        asyncio.run(vaults.receipt(VAULT))
