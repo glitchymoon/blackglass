@@ -7,7 +7,10 @@ from vault.settings import get_settings
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Vault API",
+        title="Blackglass vault API",
+        # The docs pages load scripts from a public CDN into the browser that shows documents.
+        docs_url=None,
+        redoc_url=None,
         # Lifespan scope: settings load once at startup, so bad configuration fails there.
         dependencies=[Depends(get_settings, scope="lifespan")],
         # The vault sends nothing out, and error logs could carry document text.

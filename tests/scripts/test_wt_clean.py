@@ -101,6 +101,38 @@ def test_keeps_worktree_that_holds_work(repo: Path, make_unsafe: Callable[[Path]
     assert "worktree-busy" in branches(repo)
 
 
+def fake_gh(directory: Path, monkeypatch: pytest.MonkeyPatch, merged_head: str) -> None:
+    directory.mkdir()
+    script = directory / "gh"
+    script.write_text(f"#!/bin/sh\necho {merged_head}\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
+
+
+def test_removes_squash_merged_worktree(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    worktree = add_worktree(repo, "squashed")
+    commit_in(worktree)
+    head = wt_clean.git_output(worktree, "rev-parse", "HEAD").strip()
+    fake_gh(repo.parent / "bin", monkeypatch, head)
+
+    wt_clean.clean(repo, assume_yes=True)
+
+    assert not worktree.exists()
+
+
+def test_keeps_commits_made_after_the_squash_merge(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = add_worktree(repo, "continued")
+    merged_head = wt_clean.git_output(worktree, "rev-parse", "HEAD").strip()
+    commit_in(worktree)
+    fake_gh(repo.parent / "bin", monkeypatch, merged_head)
+
+    wt_clean.clean(repo, assume_yes=True)
+
+    assert worktree.exists()
+
+
 def test_keeps_worktree_outside_the_claude_directory(repo: Path) -> None:
     elsewhere = repo.parent / "elsewhere"
     git(repo, "worktree", "add", "-b", "other", str(elsewhere))

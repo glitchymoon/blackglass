@@ -1,5 +1,5 @@
 [project]
-name = "workspace-root"
+name = "blackglass"
 version = "0.1.0"
 description = "uv workspace root; the code lives in broker, vault and contracts"
 license = "Apache-2.0"

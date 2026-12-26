@@ -1,4 +1,4 @@
-# [PLACEHOLDER: product name not chosen yet]
+# Blackglass
 
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
 approved.

@@ -1,4 +1,4 @@
-# Project guide for Claude Code
+# Blackglass: guide for Claude Code
 
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
 approved. This repository is an early scaffold: the apps only answer `GET /health`.
@@ -26,6 +26,8 @@ it is exactly what CI runs. `just --list` shows the rest.
 
 - Never log or return document text, secrets or the placeholder map outside the vault. This
   covers error responses, exception messages, URLs and telemetry.
+- Tickets must not reach logs: uvicorn's access log records query strings, and it logs unhandled
+  exceptions with their message. Fix both before adding the review page or `/ingest`.
 - No real client data anywhere: tests, demo files and examples use made-up samples only.
 - The vault makes no outbound network calls. No HTTP clients, telemetry exporters or SDKs that
   phone home in `vault/`.

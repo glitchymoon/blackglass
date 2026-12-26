@@ -7,7 +7,7 @@ from broker.settings import get_settings
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Broker API",
+        title="Blackglass broker API",
         # Lifespan scope: settings load once at startup, so bad configuration fails there.
         dependencies=[Depends(get_settings, scope="lifespan")],
         # FastAPI's error logs carry exception messages, and exporters send them elsewhere.

@@ -53,7 +53,7 @@ def main(app: str) -> None:
     # pydantic-settings accepts _env_file, but it is not in the generated signature.
     settings = APPS[app](_env_file=None)  # pyright: ignore[reportCallIssue]
     port = settings.port or default_port(app, str(ROOT), list_worktrees())
-    print(f"{app}: http://{settings.host}:{port}  (health: /health, API docs: /docs)", flush=True)
+    print(f"{app}: http://{settings.host}:{port}  (health: /health)", flush=True)
     uvicorn.run(
         f"{app}.app:create_app",
         factory=True,

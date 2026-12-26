@@ -43,8 +43,9 @@ main checkout's `.claude/settings.local.json` and apply to all of them.
 
 `just wt-clean` lists every worktree with the reason it is kept, then asks before removing the
 rest. It only removes worktrees under `.claude/worktrees/` that are clean, unlocked, merged
-into `main` and free of ignored files that could not be rebuilt. A squash-merged branch does not
-count as merged, so remove that one yourself once you have checked it.
+into `main` and free of ignored files that could not be rebuilt. For a squash-merged
+branch it asks GitHub through `gh` whether a merged pull request holds exactly that commit. Git may
+then keep the local branch, which you can delete yourself.
 
 A locked worktree is kept. Claude Code leaves the lock behind after a `claude -p` run; once
 nothing is using the worktree, `git worktree unlock <path>` releases it.

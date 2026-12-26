@@ -56,6 +56,28 @@ def list_worktrees(directory: Path) -> list[Worktree]:
     return worktrees
 
 
+def pull_request_merged(worktree: Worktree) -> bool:
+    """Whether GitHub merged a pull request holding exactly this commit.
+
+    A squash merge leaves the branch's own commits out of main, so git alone cannot tell.
+    """
+    head = git_output(worktree.path, "rev-parse", "HEAD").strip()
+    try:
+        result = subprocess.run(
+            [
+                *("gh", "pr", "list", "--state", "merged", "--base", "main"),
+                *("--head", str(worktree.branch), "--json", "headRefOid", "--jq", ".[].headRefOid"),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=worktree.path,
+        )
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0 and head in result.stdout.split()
+
+
 def lost_ignored_files(worktree: Path, main: Path) -> list[str]:
     """Ignored files that removal would destroy and nothing could bring back."""
     out = git_output(worktree, "status", "--porcelain", "-z", "--ignored=matching")
@@ -91,7 +113,7 @@ def keep_reason(worktree: Worktree, main: Path, current: Path) -> str | None:
     if not any(
         git(worktree.path, "merge-base", "--is-ancestor", "HEAD", ref).returncode == 0
         for ref in MAIN_REFS
-    ):
+    ) and not pull_request_merged(worktree):
         return "commits not merged into main"
     if lost := lost_ignored_files(worktree.path, main):
         return f"ignored files would be lost: {', '.join(lost)}"
