@@ -5,9 +5,12 @@ import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
+import jwt
 import pytest
+from fastapi.testclient import TestClient
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import ValidationError
@@ -20,6 +23,9 @@ from tests.fakes.vault import FakeVault
 
 from broker.app import Services, create_app
 from broker.mcp import HttpVaultClient
+from broker.receipts import SqliteReceiptStore
+from broker.vaults.sprites import VaultLifecycleError
+from contracts import TICKET_ALGORITHM
 
 
 class LiveClock(Clock):
@@ -99,7 +105,14 @@ def test_a_request_goes_from_the_ai_tool_to_the_receipt(settings: Path) -> None:
             async with browser(base, ALICE) as alice, browser(base, BOB) as bob:
                 page = await alice.get(f"/sessions/{session_id}")
                 assert page.status_code == 200
-                assert ticket_in(page.text)
+                # The key the vault got with the document fits the ticket the browser gets.
+                assert vault.ingested
+                claims = jwt.decode(
+                    ticket_in(page.text),
+                    vault.ingested.ticket_public_key,
+                    algorithms=[TICKET_ALGORITHM],
+                )
+                assert claims["session_id"] == session_id
                 assert (await bob.get(f"/sessions/{session_id}")).status_code == 404
 
                 vault.approve(samples.read("approved.txt"))
@@ -156,7 +169,9 @@ def test_only_a_known_token_reaches_the_tools() -> None:
     async def run() -> None:
         world = World()
         async with serve(world.app) as base, httpx2.AsyncClient(trust_env=False) as http:
-            assert (await http.post(f"{base}/mcp", json={})).status_code == 401
+            for headers in ({}, {"Authorization": "Bearer unknown"}):
+                refused = await http.post(f"{base}/mcp", json={}, headers=headers)
+                assert refused.status_code == 401
             assert (await http.get(f"{base}/health")).status_code == 200
 
     asyncio.run(run())
@@ -169,6 +184,46 @@ def test_a_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch, missin
 
     with pytest.raises(ValidationError):
         World()
+
+
+def opened_stores(monkeypatch: pytest.MonkeyPatch) -> list[SqliteReceiptStore]:
+    opened: list[SqliteReceiptStore] = []
+
+    def open_store(path: Path) -> SqliteReceiptStore:
+        opened.append(SqliteReceiptStore(path))
+        return opened[-1]
+
+    monkeypatch.setattr("broker.app.SqliteReceiptStore", open_store)
+    return opened
+
+
+@pytest.mark.usefixtures("settings")
+def test_a_bad_port_stops_startup_before_the_receipts_are_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened = opened_stores(monkeypatch)
+    monkeypatch.setenv("BROKER_PORT", "fake-secret")
+
+    with pytest.raises(ValidationError) as error:
+        World()
+
+    assert "fake-secret" not in str(error.value)
+    assert not opened
+
+
+@pytest.mark.usefixtures("settings")
+def test_the_receipts_are_closed_when_fly_is_down_at_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened = opened_stores(monkeypatch)
+    world = World()
+    world.fly.list_down = True
+
+    with pytest.raises(VaultLifecycleError), TestClient(world.app):
+        pass
+
+    with pytest.raises(RuntimeError, match="after shutdown"):
+        asyncio.run(opened[0].get(uuid4()))
 
 
 @pytest.mark.usefixtures("settings")
