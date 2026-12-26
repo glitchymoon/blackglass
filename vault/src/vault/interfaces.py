@@ -8,17 +8,28 @@ from contracts import CompanyTerm, SessionStatus, ValueKind
 
 
 @dataclass(frozen=True)
+class HiddenValue:
+    original: str = field(repr=False)
+    kind: ValueKind
+    reason: str
+    """Why it was hidden, such as "On the company list". A fixed phrase, never document text."""
+
+
+@dataclass(frozen=True)
 class MaskedDocument:
     """Masked text plus the placeholder map. The map never leaves the vault."""
 
-    text: str
-    originals: Mapping[str, str] = field(repr=False)
-    """Placeholder to original value. Includes secrets, so that leaks of them can be found."""
+    text: str = field(repr=False)
+    hidden: Mapping[str, HiddenValue] = field(repr=False)
+    """By placeholder. Includes secrets, so that leaks of them can be found."""
 
 
 @dataclass(frozen=True)
 class Finding:
-    """A span of the text on screen that needs the employee's attention."""
+    """A span of the text on screen that needs the employee's attention.
+
+    `reason` is a fixed phrase, never document text.
+    """
 
     start: int
     end: int
@@ -28,6 +39,13 @@ class Finding:
 @dataclass(frozen=True)
 class Leak(Finding):
     kind: ValueKind
+
+
+@dataclass(frozen=True)
+class RestoredAnswer:
+    text: str = field(repr=False)
+    warnings: Sequence[Finding]
+    """Spans of `text` with a placeholder the AI changed or made up, such as `[Company 1]`."""
 
 
 class Engine(Protocol):
@@ -42,17 +60,28 @@ class Engine(Protocol):
         """
         ...
 
-    def restore(self, answer: str, masked: MaskedDocument, approved_text: str) -> str:
+    def restore(self, answer: str, masked: MaskedDocument, approved_text: str) -> RestoredAnswer:
         """Put originals back, but only for placeholders the AI was shown in `approved_text`.
 
-        Secrets and every other placeholder stay as they are.
+        Secrets and every other placeholder stay as they are. A secret the AI was shown is
+        expected in an answer, so it gets no warning.
         """
         ...
 
 
+@dataclass(frozen=True)
+class ClueReport:
+    findings: Sequence[Finding]
+    used_model: bool
+    """False if the local model failed or was slow and fixed phrase rules were used instead."""
+
+
 class ClueFinder(Protocol):
-    async def find_clues(self, masked_text: str) -> list[Finding]:
-        """Flag phrases that identify a client without naming them. Advice only: never raises."""
+    async def find_clues(self, masked_text: str) -> ClueReport:
+        """Flag phrases that identify a client without naming them. Advice only.
+
+        Never raises, and always returns within 45 seconds by falling back to the rules.
+        """
         ...
 
 
@@ -69,14 +98,21 @@ class ReviewPage:
     text: str = field(repr=False)
     """What the edit box holds: the masked text, or the employee's edit after a blocked approval."""
     task: str = field(repr=False)
-    clues: Sequence[Finding]
+    hidden: Mapping[str, HiddenValue] = field(repr=False)
+    """Lets the page show what each placeholder stands for, and why it was hidden."""
+    clues: ClueReport
+    """Spans of the masked text. Not shown with an edited `text`, where they no longer line up."""
     leaks: Sequence[Leak]
     csrf: str = field(repr=False)
 
 
 @dataclass(frozen=True)
 class AnswerPage:
-    restored_answer: str = field(repr=False)
+    """Shows the original, what the AI saw and the finished answer side by side."""
+
+    original: str = field(repr=False)
+    approved_text: str = field(repr=False)
+    answer: RestoredAnswer
     csrf: str = field(repr=False)
 
 

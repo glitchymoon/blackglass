@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
-from contracts import AnswerRequest, IngestRequest, ReleaseResponse
+from fastapi import Request
+
+from contracts import AnswerRequest, IngestRequest, Receipt, ReleaseResponse
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,22 @@ class VaultClient(Protocol):
     async def release(self, vault: VaultAccess) -> ReleaseResponse: ...
 
     async def submit_answer(self, vault: VaultAccess, request: AnswerRequest) -> None: ...
+
+    async def receipt(self, vault: VaultAccess) -> Receipt: ...
+
+
+class ReceiptStore(Protocol):
+    async def save(self, receipt: Receipt) -> None:
+        """Safe to call twice for one session; the later receipt wins."""
+        ...
+
+    async def get(self, session_id: UUID) -> Receipt | None: ...
+
+
+class EmployeeLogin(Protocol):
+    async def require(self, request: Request) -> str:
+        """Return the employee ID, or raise an HTTPException that leads to the login page."""
+        ...
 
 
 class TicketSigner(Protocol):

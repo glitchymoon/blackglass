@@ -4,9 +4,17 @@ import base64
 from typing import Annotated, Final, Self
 from uuid import UUID
 
-from pydantic import EncodedBytes, EncoderProtocol, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    EncodedBytes,
+    EncoderProtocol,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    model_validator,
+)
 
-from contracts.masking import CompanyTerm
+from contracts.masking import CompanyTerm, ValueKind
 from contracts.session import SessionStatus
 from contracts.wire import WireModel
 
@@ -73,4 +81,23 @@ class AnswerRequest(WireModel):
 
     answer: str = Field(
         min_length=1, max_length=200_000, repr=False, description="Answer to restore names in."
+    )
+
+
+class Receipt(WireModel):
+    """What happened in a session, in counts only. It never holds document text."""
+
+    session_id: UUID = Field(description="Session this receipt is for.")
+    employee_id: str = Field(min_length=1, description="Who the session belonged to.")
+    status: SessionStatus = Field(description="State of the session when this was read.")
+    hidden_values: dict[ValueKind, PositiveInt] = Field(
+        description="How many different values were hidden, by kind. Kinds with none are left out."
+    )
+    clues_flagged: NonNegativeInt = Field(description="Identifying phrases pointed out.")
+    approvals_blocked: NonNegativeInt = Field(description="Approvals stopped by the leak check.")
+    approved_at: AwareDatetime | None = Field(
+        default=None, description="When the employee approved. Empty if they never did."
+    )
+    drill_blocked: bool | None = Field(
+        default=None, description="Result of the last isolation drill. Empty if none was run."
     )

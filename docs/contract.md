@@ -18,6 +18,7 @@ employee from that token, never from a tool argument.
 - `approval_url` is `<broker>/sessions/<session_id>`. It holds nothing secret: opening it needs
   the employee's own browser login, which the AI tool does not have.
 - `request_document` fails if there is no single clear match. It does not list file names.
+- Once a vault is destroyed its session is gone, and the tools answer as if it never existed.
 - No tool ever returns original or restored text, a vault address, a vault token or a ticket.
 - For the demo, the connected folder holds only made-up files that every demo employee may read.
   Real files need each employee's own access rights.
@@ -33,6 +34,7 @@ start without it. A missing or wrong token gets `401`.
 | `POST /ingest` | `IngestRequest` | `202` | the vault took a document already, or has expired |
 | `GET /release` | none | `200`, `ReleaseResponse` | never |
 | `POST /answer` | `AnswerRequest` | `204` | the status is not `approved` |
+| `GET /receipt` | none | `200`, `Receipt` | the vault never took a document |
 
 A bad body gets `422`, as does a document that is not UTF-8 or a key that is not Ed25519. The
 vault then stays empty. Errors never repeat values or field names from the input.
@@ -51,11 +53,12 @@ vault then stays empty. Errors never repeat values or field names from the input
 
 - `preparing` covers a vault that has no document yet. Text is released only while `approved`.
 - `closed`, `rejected`, `expired` and `failed` are final. The vault drops the document, the map
-  and the answer at once.
+  and the answer at once, and keeps only the counts for `GET /receipt`.
 - Slow work checks the status and the clock again before saving its result, in one step. Work that
   finishes after expiry is thrown away.
-- The broker calls `GET /release` on every open session every few seconds and destroys the vault
-  once its status is final. It also destroys any vault older than 35 minutes, any it has no session
+- The broker calls `GET /release` on every open session every few seconds. Once the status is
+  final it saves the receipt, destroys the vault, then removes the session. If the receipt cannot
+  be read, it destroys the vault anyway. It also destroys any vault older than 35 minutes, any it has no session
   for, and, since sessions are kept in memory, every vault it finds when it starts.
 
 ## Browser to vault
@@ -94,6 +97,23 @@ never as HTML or Markdown. Every page is sent with
 so scripts and styles are files served by the vault. Every response of the vault, and the
 broker's ticket page, has `Cache-Control: no-store`.
 
+## Receipt
+
+The broker serves `GET /receipts/<session_id>` to the employee the receipt names, behind the same
+login. Anyone else gets the same `404` as for a receipt that does not exist. Receipts are kept in
+SQLite, so they outlive the session and a restart. When a session is gone but its receipt exists,
+`/sessions/<session_id>` redirects there with `303`.
+
+## Review aids
+
+- **Reasons:** each hidden value carries a fixed phrase saying why it was hidden.
+- **Clues:** the local model flags them, with fixed phrase rules if it fails or needs more than 45
+  seconds. The page says which of the two was used.
+- **Placeholder warnings:** the answer page marks placeholders the AI changed or made up.
+- **Side by side:** the answer page shows the original, the approved text and the finished answer.
+
+All of these stay inside the vault. Only the counts in the receipt leave it.
+
 ## Placeholders
 
 `[KIND_N]`, matching `PLACEHOLDER_PATTERN`.
@@ -117,12 +137,13 @@ Each part keeps its settings in its own class, and its tests in `tests/<app>/<pa
 | 1 Mask and restore | `vault/src/vault/engine/` | `Engine` |
 | 2 Vault API and gate | `vault/src/vault/session/` | Every vault route, state, expiry, cookies and headers |
 | 3 Pages | `vault/src/vault/pages/` | `PageRenderer`, and the script and style files. No routes or state |
-| 4 Login and tickets | `broker/src/broker/login/`, `vault/src/vault/tickets/` | `/sessions/<id>`, `TicketSigner`, `TicketVerifier` |
+| 4 Login and tickets | `broker/src/broker/login/`, `vault/src/vault/tickets/` | `/sessions/<id>`, `EmployeeLogin`, `TicketSigner`, `TicketVerifier` |
 | 5 MCP connector | `broker/src/broker/mcp/` | The three tools and their login, `SessionStore`, `VaultClient` |
 | 6 Vault lifecycle | `broker/src/broker/vaults/` | `VaultManager`, and the watcher that destroys vaults |
 | 7 Box | `broker/src/broker/box/` | `DocumentSource` |
 | 8 Clue check | `vault/src/vault/clues/` | `ClueFinder`; talks to the model on loopback only |
 | 9 Isolation button | `vault/src/vault/drill/` | `IsolationDrill`; part 2 has the route, part 3 the button |
+| 10 Receipt page | `broker/src/broker/receipts/` | `ReceiptStore` and `/receipts/<id>` |
 | F Fly.io checks | `scripts/fly/` | Proof that a vault is sealed, reachable and fast enough |
 
 Shared packages are already in the lockfile. If a part needs another, ask first.

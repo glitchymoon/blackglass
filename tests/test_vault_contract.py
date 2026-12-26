@@ -11,13 +11,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from contracts import AnswerRequest, ReleaseResponse, SessionStatus
+from contracts import AnswerRequest, Receipt, ReleaseResponse, SessionStatus, ValueKind
 from tests.fakes import samples
 from tests.fakes.broker import FakeBroker
 from tests.fakes.vault import FakeVault
 
 TOKEN = "fake-broker-token"  # noqa: S105
-CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer")]
+CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer"), ("GET", "/receipt")]
 
 
 @dataclass
@@ -34,6 +34,11 @@ class VaultUnderTest:
         response = self.client.get("/release")
         assert response.status_code == 200
         return ReleaseResponse.model_validate_json(response.content)
+
+    def receipt(self) -> Receipt:
+        response = self.client.get("/receipt")
+        assert response.status_code == 200
+        return Receipt.model_validate_json(response.content)
 
     def answer(self) -> int:
         body = AnswerRequest(answer=samples.read("answer.txt"))
@@ -129,3 +134,32 @@ def test_takes_one_answer_then_stops_releasing(vault: VaultUnderTest) -> None:
     assert vault.answer() == 204
     assert vault.answer() == 409
     assert vault.release() == ReleaseResponse(status=SessionStatus.ANSWERED)
+
+
+def test_has_no_receipt_before_a_document(vault: VaultUnderTest) -> None:
+    assert vault.client.get("/receipt").status_code == 409
+
+
+def test_receipt_counts_what_happened(vault: VaultUnderTest) -> None:
+    vault.start_review()
+    vault.approve("Signed by John Smith")
+    blocked = vault.receipt()
+    vault.approve(samples.read("approved.txt"))
+    approved = vault.receipt()
+
+    assert (blocked.approvals_blocked, blocked.approved_at) == (1, None)
+    assert approved.approvals_blocked == 1
+    assert approved.approved_at is not None
+    assert approved.status is SessionStatus.APPROVED
+    assert (approved.session_id, approved.employee_id) == (
+        vault.broker.session_id,
+        vault.broker.employee_id,
+    )
+    assert approved.hidden_values == {
+        ValueKind.COMPANY: 2,
+        ValueKind.PERSON: 1,
+        ValueKind.AMOUNT: 3,
+        ValueKind.EMAIL: 1,
+        ValueKind.PHONE: 1,
+        ValueKind.SECRET: 1,
+    }

@@ -6,6 +6,7 @@ from contracts.vault_api import (
     MAX_DOCUMENT_BYTES,
     AnswerRequest,
     IngestRequest,
+    Receipt,
     ReleaseResponse,
 )
 
@@ -18,6 +19,7 @@ __all__ = [
     "CompanyTerm",
     "HealthResponse",
     "IngestRequest",
+    "Receipt",
     "ReleaseResponse",
     "SessionStatus",
     "TicketClaims",
