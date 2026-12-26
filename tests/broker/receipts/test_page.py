@@ -182,9 +182,9 @@ def test_the_stylesheet_is_served_without_a_login(client: TestClient) -> None:
     [
         (SessionStatus.PREPARING, "Being prepared", "Nothing had been released to the AI."),
         (SessionStatus.IN_REVIEW, "Waiting for review", "Nothing had been released to the AI."),
-        (SessionStatus.APPROVED, "Approved", "The approved text was released to the AI tool."),
-        (SessionStatus.ANSWERED, "Answered", "The approved text was released to the AI tool."),
-        (SessionStatus.CLOSED, "Finished", "The approved text was released to the AI tool."),
+        (SessionStatus.APPROVED, "Approved", "The AI tool was allowed to read the approved text."),
+        (SessionStatus.ANSWERED, "Answered", "The AI tool was allowed to read the approved text."),
+        (SessionStatus.CLOSED, "Finished", "The AI tool was allowed to read the approved text."),
         (SessionStatus.REJECTED, "Rejected by the employee", "Nothing was released to the AI."),
         (SessionStatus.EXPIRED, "Expired", "Nothing was released to the AI."),
         (SessionStatus.FAILED, "Failed", "Nothing was released to the AI."),
@@ -218,7 +218,7 @@ def test_a_session_that_expired_after_approval_did_release_text(
 
     page = read(client, store, make_receipt(status=SessionStatus.EXPIRED, approved_at=approved_at))
 
-    assert "The approved text was released to the AI tool." in page.text
+    assert "The AI tool was allowed to read the approved text." in page.text
     assert "Nothing" not in page.text
 
 
