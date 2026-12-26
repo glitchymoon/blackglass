@@ -16,7 +16,7 @@ from vault.tickets import create_ticket_verifier
 def create_app() -> FastAPI:
     """One vault for one session, whose 30 minutes start now."""
     gate = create_gate(
-        settings=SessionSettings(),  # pyright: ignore[reportCallIssue]
+        settings=SessionSettings.model_validate({}),
         engine=MaskingEngine(),
         clue_finder=LocalClueFinder(ClueSettings()),
         renderer=Pages(),
