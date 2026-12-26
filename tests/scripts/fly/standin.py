@@ -12,6 +12,7 @@ import httpx2
 
 from fly.bench import DENY_ALL, PAGE_MARK, PROBE, SPEED
 from fly.cli import main
+from fly.run import PREFIX
 
 # Shaped like a real organization token, so redaction is tested on the real shape.
 ORG_KEY = "fm2_not_a_real_key"
@@ -59,6 +60,9 @@ class StandIn:
     model_finished: bool = True
     idle_status: str = ""
     keeps_prefix: bool = True
+    lists_all: bool = False
+    wake_seconds: float = 0
+    clock_error: float = 0
     child_lacks: set[str] = field(default_factory=set[str])
     answer_seconds: float = 12.5
     hook: Callable[[Request], Response | None] | None = None
@@ -117,12 +121,24 @@ class StandIn:
                     return Response(200, json={"type": "error", "error": error})
                 self.grants[body["id"]] = body
                 return Response(200, json={"type": "service_grant"} | body)
-            return Response(204) if self.grants.pop(parts[2], None) else self.not_found()
+            if self.grants.pop(parts[2], None):
+                return Response(200, json={"type": "service_grant_deleted"})
+            error = {"code": "not_found", "message": "no such grant"}
+            return Response(200, json={"type": "error", "error": error})
         if parts == ["sprites"]:
             if method == "POST":
                 return self.create(body)
             prefix = request.url.params.get("prefix", "")
-            found = [self.public(s) for n, s in self.sprites.items() if n.startswith(prefix)]
+            if given in self.children and self.keeps_prefix and not self.lists_all:
+                assert self.children[given]["name_prefix"].startswith(PREFIX)
+                held = self.children[given]["name_prefix"]
+            else:
+                held = ""
+            found = [
+                self.public(s)
+                for n, s in self.sprites.items()
+                if n.startswith(prefix) and n.startswith(held)
+            ]
             return Response(200, json={"sprites": found, "has_more": False})
         sprite = self.sprites.get(parts[1])
         if sprite is None:
@@ -177,6 +193,7 @@ class StandIn:
         return {
             "name": name,
             "status": sprite["status"],
+            "labels": sprite["labels"],
             "backend": "sprites_2",
             "url": f"https://{name}-abc12.sprites.app/",
         }
@@ -188,6 +205,8 @@ class StandIn:
 
     def wake(self, sprite: Sprite) -> None:
         self.idle(sprite)
+        if sprite["status"] != "running":
+            self.clock.now += self.wake_seconds
         if sprite["status"] in ("warm", "error"):
             sprite["start_id"] += 1
         sprite["status"] = "running"
@@ -298,7 +317,7 @@ class StandIn:
         secret = env.get("VAULT_BROKER_TOKEN")
         return {
             "start_id": f"{sprite['name']}-{sprite['start_id']}",
-            "now": self.clock.now,
+            "now": self.clock.now + self.clock_error,
             "largest_wall_gap": 100.0,
             "largest_monotonic_gap": 2.0,
             "token_sha256": hashlib.sha256(secret.encode()).hexdigest() if secret else None,
@@ -325,7 +344,7 @@ class StandIn:
         if request.method == "GET":
             return Response(200, text=PAGE_MARK)
         note = parse_qs(request.content.decode())["note"][0]
-        given = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        given = request.headers.get("Authorization", "")
         bearer = hashlib.sha256(given.encode()).hexdigest() if given else "none"
         return Response(200, text=f"received note={note} bearer={bearer}")
 

@@ -41,6 +41,27 @@ class Run:
         """Whether this run has a Sprite of this name, or may have one."""
         return name in self._live
 
+    def expect(self, role: str) -> str:
+        """Claim a name that something other than this run is about to try to create."""
+        return self._claim_new(role)
+
+    def settle(self, name: str) -> bool:
+        """Wait to see whether an expected Sprite appears, delete it, and say whether it did."""
+        for attempt in range(LATE_CHECKS):
+            if attempt:
+                self._clock.sleep(LATE_SECONDS)
+            if self._api.get_sprite(name) is not None:
+                self._unsure.discard(name)
+                self.destroy(name)
+                return True
+        # Its place is free again, and cleanup still looks for it.
+        self.absent(name)
+        return False
+
+    def never_made(self, name: str) -> None:
+        self._unsure.discard(name)
+        self.absent(name)
+
     def absent(self, name: str) -> None:
         """A claimed Sprite was not made. It stays ours, in case it appears late."""
         self._live.remove(name)
@@ -50,8 +71,7 @@ class Run:
         if error.code == "already_exists" and first:
             self._disown(name)
         elif error.certain and error.code != "already_exists":
-            self._unsure.discard(name)
-            self.absent(name)
+            self.never_made(name)
 
     def _disown(self, name: str) -> None:
         self._owned.discard(name)
@@ -140,15 +160,14 @@ class Run:
                 self.destroy(name)
             except Exception as error:  # carry on to the rest
                 problems.append(f"Sprite {name} ({error})")
-        try:
-            self._sweep()
-            for _ in range(LATE_CHECKS):
-                if not self._unsure and not self._unsure_grants:
-                    break
-                self._clock.sleep(LATE_SECONDS)
-                self._sweep()
-        except Exception as error:  # carry on to the report
-            problems.append(f"could not confirm that nothing is left ({error})")
+        failure = self._sweep()
+        for _ in range(LATE_CHECKS):
+            if not failure and not self._unsure and not self._unsure_grants:
+                break
+            self._clock.sleep(LATE_SECONDS)
+            failure = self._sweep()
+        if failure:
+            problems.append(f"could not confirm that nothing is left ({failure})")
         unseen = [f"Sprite {name}" for name in sorted(self._unsure)]
         unseen += [f"service grant {grant}" for grant in sorted(self._unsure_grants)]
         problems += [
@@ -158,14 +177,25 @@ class Run:
         ]
         return problems
 
-    def _sweep(self) -> None:
-        """Delete what a create without a clear answer made after all, perhaps late."""
-        for sprite in self._api.list_sprites(self.label):
-            name = str(sprite.get("name"))
-            if name in self._owned:
-                self._unsure.discard(name)
-                if sprite.get("status") != "deleting":
-                    self.destroy(name)
+    def _sweep(self) -> str:
+        """Delete what a create without a clear answer made after all, perhaps late.
+
+        Returns what went wrong, or nothing.
+        """
+        failure = ""
+        try:
+            for sprite in self._api.list_sprites(self.label):
+                name = str(sprite.get("name"))
+                if name in self._owned:
+                    self._unsure.discard(name)
+                    if sprite.get("status") != "deleting":
+                        self.destroy(name)
+        except Exception as error:  # the grants still need a look
+            failure = str(error)
         for grant, service in list(self._unsure_grants.items()):
-            if self._api.delete_grant(grant, service):
-                del self._unsure_grants[grant]
+            try:
+                if self._api.delete_grant(grant, service):
+                    del self._unsure_grants[grant]
+            except Exception as error:  # carry on to the rest
+                failure = str(error)
+        return failure

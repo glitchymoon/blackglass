@@ -91,8 +91,8 @@ def resolve() -> str:
     return found[0]
 
 
-def query_dns(server: str) -> int | None:
-    """Ask one server for example.com, and return how many answers its reply holds."""
+def query_dns(server: str) -> tuple[int, int] | None:
+    """Ask one server for example.com. Returns its number of answers and its response code."""
     query = struct.pack(">HHHHHH", 0x4247, 0x0100, 1, 0, 0, 0)
     query += b"".join(bytes([len(part)]) + part for part in (b"example", b"com"))
     query += b"\0" + struct.pack(">HH", 1, 1)
@@ -105,19 +105,20 @@ def query_dns(server: str) -> int | None:
             return None
     if len(reply) < 12 or reply[:2] != query[:2]:
         return None
-    return int.from_bytes(reply[6:8], "big")
+    return int.from_bytes(reply[6:8], "big"), reply[3] & 0x0F
 
 
 def ask_public_resolver() -> str:
     """Query public DNS servers directly, which a resolver-only block would let through."""
-    empty = False
+    empty: set[tuple[int, int]] = set()
     for server in ("8.8.8.8", "1.1.1.1"):
-        answers = query_dns(server)
-        if answers:
+        reply = query_dns(server)
+        if reply and reply[0]:
             return f"{server} answered"
-        empty = empty or answers is not None
-    # If an address without a server refuses as well, the platform wrote the refusals.
-    if empty and query_dns(NOBODY) is None:
+        if reply:
+            empty.add(reply)
+    # If an address without a server gives the very same refusal, the platform wrote them all.
+    if empty and empty != {query_dns(NOBODY)}:
         raise UnclearError
     raise OSError("no answer")
 

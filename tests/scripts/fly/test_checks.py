@@ -243,3 +243,59 @@ def test_no_other_check_passes_on_an_unsealed_copy(check: str) -> None:
     outcome = command(StandIn(forks_inherit_rules=False), check, "--yes")
 
     assert outcome.verdicts() == {check: "FAIL"}
+
+
+def test_an_existing_vault_with_more_labels_is_checked_too() -> None:
+    grant = {
+        "id": "g",
+        "service_name": "http",
+        "source": {"labels_all": ["monitoring"]},
+        "target": {"labels_all": ["collector"]},
+    }
+    standin = StandIn(grants={"g": grant})
+    standin.add("bg-v-s-0123456789abcdef", labels=[VAULT_LABEL, "monitoring"])
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == "FAIL"
+    assert "bg-v-s-0123456789abcdef" in standin.sprites
+
+
+def test_a_narrow_token_that_lists_other_sprites_fails() -> None:
+    standin = StandIn(lists_all=True)
+    standin.add("my-app")
+
+    outcome = command(standin, "lifecycle", "--yes")
+
+    assert outcome.verdicts()["lifecycle/broker-token"] == "FAIL"
+
+
+def test_a_page_that_only_failed_before_was_not_private() -> None:
+    answers = [Response(503)]
+    standin = StandIn()
+    standin.hook = lambda r: answers.pop() if answers and "sprites.app" in r.url.host else None
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert outcome.verdicts()["reachable"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("wake", "error", "verdict"),
+    [(20, 0, "UNKNOWN"), (2, 0, "PASS"), (0, -10, "FAIL"), (0, 10, "FAIL")],
+)
+def test_a_slow_wake_cannot_hide_a_wrong_clock(wake: float, error: float, verdict: str) -> None:
+    outcome = command(StandIn(wake_seconds=wake, clock_error=error), "sleep", "--yes")
+
+    assert outcome.verdicts()["sleep"] == verdict
+
+
+def test_a_checkpoint_that_only_started_is_not_used() -> None:
+    def hook(request: Request) -> Response | None:
+        if request.url.path.endswith("/checkpoint"):
+            return Response(200, json={"type": "info", "data": "Preparing checkpoint"})
+        return None
+
+    outcome = command(StandIn(hook=hook), "sealed", "--yes")
+
+    assert outcome.verdicts() == {"sealed": "UNKNOWN"}

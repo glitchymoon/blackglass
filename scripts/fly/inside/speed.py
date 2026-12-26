@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 QUESTION = (
     "List the phrases in this document that could identify a client, "
@@ -43,12 +44,15 @@ def wait_until_loaded(server: subprocess.Popen[bytes], port: int, log: Path) -> 
     raise SystemExit(f"llama-server did not become ready: {tail}")
 
 
-def is_list(text: str) -> bool:
+def lists_phrases(text: str) -> bool:
     text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
     try:
-        return isinstance(json.loads(text), list)
+        answer: object = json.loads(text)
     except ValueError:
         return False
+    return isinstance(answer, list) and all(
+        isinstance(phrase, str) for phrase in cast("list[object]", answer)
+    )
 
 
 def measure(binary: str, model: str, port: int, document: str) -> dict[str, object]:
@@ -88,7 +92,7 @@ def measure(binary: str, model: str, port: int, document: str) -> dict[str, obje
         "prompt_tokens": answer["usage"]["prompt_tokens"],
         "answer_tokens": answer["usage"]["completion_tokens"],
         "finish": choice["finish_reason"],
-        "answered": choice["finish_reason"] == "stop" and is_list(content),
+        "answered": choice["finish_reason"] == "stop" and lists_phrases(content),
         "cpus": os.cpu_count(),
         "avx512": "avx512f" in flags,
     }

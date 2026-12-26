@@ -189,7 +189,9 @@ class Sprites:
     def checkpoint(self, name: str, checkpoint: str) -> None:
         body = {"id": checkpoint}
         path = f"/sprites/{name}/checkpoint"
-        self.call("POST", path, body=body, timeout=600, ends_with={"info", "complete"})
+        last = self.call("POST", path, body=body, timeout=600, ends_with={"info", "complete"})[-1]
+        if not re.search(rf"\bID:\s*{re.escape(checkpoint)}\b", str(last.get("data"))):
+            raise ApiError(None, "incomplete", "the answer did not name the checkpoint")
 
     def fork(self, source: str, checkpoint: str, name: str) -> None:
         body = {"id": checkpoint, "new_sprite_name": name}
@@ -260,9 +262,10 @@ class Sprites:
     def delete_grant(self, grant: str, service: str) -> bool:
         """Delete a grant, and say whether it was there."""
         try:
-            self.call("DELETE", f"/service-grants/{service}/{grant}")
+            path = f"/service-grants/{service}/{grant}"
+            self.call("DELETE", path, ends_with={"service_grant_deleted"})
         except ApiError as error:
-            if error.status != 404:
+            if error.status != 404 and error.code != "not_found":
                 raise
             return False
         return True

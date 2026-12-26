@@ -49,7 +49,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         note = parse_qs(self.rfile.read(length).decode()).get("note", [""])[0]
-        given = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        given = self.headers.get("Authorization", "")
         bearer = hashlib.sha256(given.encode()).hexdigest() if given else "none"
         self.reply(f"received note={html.escape(note)} bearer={bearer}", "text/plain")
 

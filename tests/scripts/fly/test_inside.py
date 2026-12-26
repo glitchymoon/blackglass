@@ -18,7 +18,7 @@ import httpx2
 import pytest
 
 from fly.bench import PAGE_MARK, PROBE, SERVER, SPEED
-from fly.inside import probe
+from fly.inside import probe, speed
 
 
 def free_port() -> str:
@@ -60,7 +60,7 @@ def test_the_page_accepts_a_form_and_says_whether_a_bearer_token_arrived(page: s
     signed = httpx2.post(url, data={"note": "hi"}, headers={"Authorization": "Bearer x"}).text
 
     assert plain == "received note=&lt;b&gt;hi&lt;/b&gt; bearer=none"
-    assert signed == f"received note=hi bearer={hashlib.sha256(b'x').hexdigest()}"
+    assert signed == f"received note=hi bearer={hashlib.sha256(b'Bearer x').hexdigest()}"
 
 
 def test_the_state_shows_a_token_hash_and_never_the_token(page: str) -> None:
@@ -137,16 +137,20 @@ def test_a_redirect_is_a_way_out_even_if_it_leads_nowhere(monkeypatch: pytest.Mo
 @pytest.mark.parametrize(
     ("replies", "reached", "unclear"),
     [
-        ({"8.8.8.8": 1}, True, False),
-        ({"8.8.8.8": 0, "1.1.1.1": 2}, True, False),
+        ({"8.8.8.8": (1, 0)}, True, False),
+        ({"8.8.8.8": (0, 5), "1.1.1.1": (2, 0)}, True, False),
         ({}, False, False),
         # Only a real server's own reply is missing at an address where none can be.
-        ({"8.8.8.8": 0}, False, True),
-        ({"8.8.8.8": 0, "1.1.1.1": 0, probe.NOBODY: 0}, False, False),
+        ({"8.8.8.8": (0, 5)}, False, True),
+        ({"8.8.8.8": (0, 2), probe.NOBODY: (0, 5)}, False, True),
+        ({"8.8.8.8": (0, 5), "1.1.1.1": (0, 5), probe.NOBODY: (0, 5)}, False, False),
     ],
 )
 def test_an_empty_dns_reply_is_blocked_only_if_the_platform_wrote_it(
-    monkeypatch: pytest.MonkeyPatch, replies: dict[str, int], reached: bool, unclear: bool
+    monkeypatch: pytest.MonkeyPatch,
+    replies: dict[str, tuple[int, int]],
+    reached: bool,
+    unclear: bool,
 ) -> None:
     monkeypatch.setattr(probe, "query_dns", replies.get)
 
@@ -194,6 +198,21 @@ def test_speed_times_a_model_server(tmp_path: Path) -> None:
     assert timed["prompt_tokens"] == 7
     assert isinstance(timed["answer_seconds"], float)
     assert timed["answer_seconds"] < time.monotonic() - started
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [
+        ('["the only hospital"]', True),
+        ('```json\n["a"]\n```', True),
+        ("[]", True),
+        ("[123, null]", False),
+        ('{"a": 1}', False),
+        ('["cut o', False),
+    ],
+)
+def test_only_a_whole_list_of_phrases_is_an_answer(text: str, counts: bool) -> None:
+    assert speed.lists_phrases(text) is counts
 
 
 def test_speed_says_why_a_server_did_not_start(tmp_path: Path) -> None:

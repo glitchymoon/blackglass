@@ -280,6 +280,46 @@ def test_something_that_may_still_appear_is_named(path: str) -> None:
     assert "Nothing from this run is left." not in outcome.output
 
 
+def test_a_sprite_the_copy_made_late_is_removed_and_kept_its_place() -> None:
+    standin = StandIn()
+    due: list[tuple[float, str]] = []
+
+    def hook(request: Request) -> Response | None:
+        if due and standin.clock.now >= due[0][0]:
+            name = due.pop()[1]
+            standin.created.append(name)
+            standin.add(name)
+        if b"sprite create" in request.content:
+            command_line = json.loads(request.content)["argv"][2]
+            due.append((standin.clock.now + 20, command_line.split()[3]))
+            raise httpx2.ReadTimeout("slow", request=request)
+        return None
+
+    standin.hook = hook
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "separate/control" not in outcome.verdicts()
+    assert standin.sprites == {}
+    assert standin.peak == 2
+    assert any(name.endswith("-x") for name in standin.deleted)
+    assert outcome.lines[-1] == "Nothing from this run is left."
+
+
+def test_a_grant_that_was_not_clearly_deleted_is_not_forgotten() -> None:
+    standin = StandIn()
+    standin.hook = lambda r: (
+        Response(200)
+        if r.method == "DELETE" and r.url.path.startswith("/v1/service-grants")
+        else None
+    )
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert "NOT REMOVED: service grant" in outcome.output
+    assert outcome.code != 0
+
+
 def test_a_token_in_an_error_code_is_not_printed() -> None:
     standin = StandIn()
     standin.hook = lambda r: Response(500, json={"error": {"code": ORG_KEY, "message": "x"}})

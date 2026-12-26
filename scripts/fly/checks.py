@@ -14,6 +14,7 @@ from .bench import (
     DENY_ALL,
     GATEWAY_URL,
     HERE,
+    NAMESPACE,
     PAGE_MARK,
     PORT,
     PROBE,
@@ -134,6 +135,10 @@ def sealed(bench: Bench) -> None:
         )
 
 
+# What Sprites answers for a private address to someone without a login.
+ASKS_FOR_LOGIN = {302, 401, 403}
+
+
 def fetch_page(bench: Bench, url: str) -> tuple[int | None, bool]:
     """The status an anonymous visitor gets, and whether they saw our own page."""
     try:
@@ -146,15 +151,16 @@ def fetch_page(bench: Bench, url: str) -> tuple[int | None, bool]:
 def post_form(bench: Bench, url: str, bearer: str | None) -> str:
     """Post the form and return what went wrong, or nothing."""
     note = f"form-{secrets.token_hex(4)}"
-    headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
+    header = f"Bearer {bearer}"
+    headers = {"Authorization": header} if bearer else {}
     try:
         posted = bench.public.post(url, data={"note": note}, headers=headers, timeout=30)
     except httpx2.HTTPError as error:
         return f"posting the form failed ({type(error).__name__})"
-    if posted.status_code != 200 or f"received note={note} " not in posted.text:
+    if posted.status_code != 200 or not posted.text.startswith(f"received note={note} "):
         return f"posting the form gave {posted.status_code}"
-    arrived = hashlib.sha256(bearer.encode()).hexdigest() if bearer else "none"
-    if f"bearer={arrived}" not in posted.text:
+    arrived = hashlib.sha256(header.encode()).hexdigest() if bearer else "none"
+    if posted.text != f"received note={note} bearer={arrived}":
         return "the app did not get exactly the Authorization header that was sent"
     return ""
 
@@ -176,8 +182,8 @@ def report_opening(
     status, already_open = before
     if problem:
         bench.report(name, "FAIL", f"{how}, {problem}")
-    elif already_open or status is None:
-        was = "already open" if already_open else "not answering"
+    elif already_open or status not in ASKS_FOR_LOGIN:
+        was = "already open" if already_open else f"not clearly private ({status or 'no answer'})"
         bench.report(name, "UNKNOWN", f"the page was {was} before, so this proves nothing: {how}")
     else:
         bench.report(
@@ -307,16 +313,16 @@ def separate_connectors(bench: Bench, copy: str) -> None:
         )
 
 
-def admits_vault(policy: Json) -> bool:
-    """Whether a connector's access policy lets in a Sprite named and labeled as a vault."""
+def admits(policy: Json, name: str, sprite_labels: set[str]) -> bool:
+    """Whether a connector's access policy lets in such a Sprite. `name` may be only its start."""
     if policy.get("allow_all"):
         return True
     prefix = str(policy.get("name_prefix") or "")
     labels = cast("list[str]", policy.get("sprite_labels") or [])
     if not prefix and not labels:
         return False
-    named = VAULT_PREFIX.startswith(prefix) or prefix.startswith(VAULT_PREFIX)
-    return named and set(labels) <= {VAULT_LABEL}
+    named = name.startswith(prefix) or (name == VAULT_PREFIX and prefix.startswith(name))
+    return named and set(labels) <= sprite_labels
 
 
 def source_labels(grant: Json) -> set[str]:
@@ -326,39 +332,52 @@ def source_labels(grant: Json) -> set[str]:
 
 def separate_vaults(bench: Bench) -> None:
     """Read the organization's permissions for real vaults, whose names and label differ."""
-    ways = [
-        f"service grant {grant.get('id')}"
-        for grant in bench.api.list_grants()
-        if source_labels(grant) <= {VAULT_LABEL}
+    # A future vault, and the template and vaults that exist now, whatever labels they have.
+    vaults = [(VAULT_PREFIX, {VAULT_LABEL})] + [
+        (str(sprite.get("name")), set(cast("list[str]", sprite.get("labels") or [])))
+        for sprite in bench.api.list_sprites(NAMESPACE)
     ]
-    ways += [
-        f"connector {connector.get('id')}"
-        for connector in bench.api.list_connectors()
-        if admits_vault(connector.get("access_policy") or {})
-    ]
+    grants, connectors = bench.api.list_grants(), bench.api.list_connectors()
+    ways = {
+        f"service grant {grant.get('id')} ({name})"
+        for name, labels in vaults
+        for grant in grants
+        if source_labels(grant) <= labels
+    } | {
+        f"connector {connector.get('id')} ({name})"
+        for name, labels in vaults
+        for connector in connectors
+        if admits(connector.get("access_policy") or {}, name, labels)
+    }
     if ways:
-        bench.report("separate/vaults", "FAIL", f"real vaults could use: {', '.join(ways)}")
+        found = ", ".join(sorted(ways))
+        bench.report("separate/vaults", "FAIL", f"real vaults could use: {found}")
     else:
         bench.report(
             "separate/vaults",
             "PASS",
             f"no service grant or connector admits a Sprite named {VAULT_PREFIX}* with only the "
-            f"label {VAULT_LABEL}",
+            f"label {VAULT_LABEL}, or any {NAMESPACE}* Sprite that exists now",
         )
 
 
 def separate_control(bench: Bench, copy: str) -> None:
     # The Sprite it tries to make needs room under the limit.
     bench.drop_template()
-    other = bench.run.claim("x")
-    tried = bench.api.exec(copy, ["sh", "-c", f"sprite-env sprite create {other} 2>&1; true"])
+    other = bench.run.expect("x")
+    try:
+        tried = bench.api.exec(copy, ["sh", "-c", f"sprite-env sprite create {other} 2>&1; true"])
+    except ApiError:
+        bench.run.settle(other)
+        raise
     said = tried.stdout.lower().replace(other, "")
-    if bench.api.get_sprite(other) is not None:
-        bench.run.destroy(other)
+    refused = re.search(r"\b403\b|forbidden", said)
+    if refused and bench.api.get_sprite(other) is None:
+        bench.run.never_made(other)
+    elif bench.run.settle(other):
         bench.report("separate/control", "FAIL", "the copy created another Sprite")
         return
-    bench.run.absent(other)
-    if re.search(r"\b403\b|forbidden", said):
+    if refused:
         bench.report("separate/control", "PASS", "the copy was refused when it tried to create one")
     else:
         bench.report(
@@ -448,10 +467,10 @@ def lifecycle(bench: Bench) -> None:
         api.start(copy)
         bench.wait_ready(copy, api)
 
-    listed: list[Json] = []
+    listed: list[str] = []
 
     def list_copies(api: Sprites) -> None:
-        listed[:] = api.list_sprites(bench.run.name(""))
+        listed[:] = [str(s.get("name")) for s in api.list_sprites(bench.run.name(""))]
 
     step("list", list_copies)
     step("give token", give_token)
@@ -473,14 +492,22 @@ def lifecycle(bench: Bench) -> None:
             strays = True
         except ApiError as error:
             strays = False if error.denied else None
+        try:
+            seen_names = [str(sprite.get("name")) for sprite in narrow.list_sprites()]
+        except ApiError as error:
+            if not error.denied:
+                raise
+            seen_names = []
+        if not all(name.startswith(bench.run.label) for name in seen_names):
+            strays = True
 
     step("destroy", bench.drop_copy)
 
     problems: list[str] = []
     if not denies_all(rules):
         problems.append("the copy did not inherit the deny-all rule")
-    if copy not in {str(sprite.get("name")) for sprite in listed}:
-        problems.append("listing by name prefix did not show the copy")
+    if copy not in listed or not all(name.startswith(bench.run.label) for name in listed):
+        problems.append("listing by name prefix did not show the copy, or showed others")
     if seen != hashlib.sha256(token.encode()).hexdigest():
         problems.append("the app did not get VAULT_BROKER_TOKEN from its service definition")
     bench.report(
@@ -500,7 +527,7 @@ def lifecycle(bench: Bench) -> None:
         if loosened:
             notes.append("it could also remove a copy's network rules")
         if strays:
-            notes.append("it could also read a Sprite outside its name prefix")
+            notes.append("it could also see Sprites outside its name prefix")
         bench.report("lifecycle/broker-token", "FAIL", "; ".join(notes))
     elif loosened is None or strays is None:
         bench.report(
@@ -520,14 +547,6 @@ def lifecycle(bench: Bench) -> None:
 
 def status_of(bench: Bench, sprite: str) -> str:
     return str((bench.api.get_sprite(sprite) or {}).get("status"))
-
-
-def read_clock(bench: Bench, sprite: str) -> tuple[Json, float, float]:
-    """The page's state, how far its clock is surely off, and how long the reading took."""
-    asked = bench.clock.time()
-    state = bench.inside(sprite, PROBE, "state", str(PORT), seconds=120)
-    answered = bench.clock.time()
-    return state, max(asked - state["now"], state["now"] - answered, 0), answered - asked
 
 
 def sleep(bench: Bench) -> None:
@@ -553,10 +572,12 @@ def sleep(bench: Bench) -> None:
         bench.report("sleep", "UNKNOWN", f"left unused, the copy went {status}, not to sleep")
         return
 
-    after, off, _ = read_clock(bench, copy)
-    # Waking is slow and could hide a wrong clock, so read it again at once.
-    _, off_again, took = read_clock(bench, copy)
-    off = max(off, off_again)
+    asked = bench.clock.time()
+    after = bench.inside(copy, PROBE, "state", str(PORT), seconds=120)
+    answered = bench.clock.time()
+    # The clock was read somewhere in between, so a slow wake leaves its error partly unknown.
+    off = max(asked - after["now"], after["now"] - answered, 0)
+    most = max(answered - after["now"], after["now"] - asked)
     kept = after["start_id"] == before["start_id"]
     facts = f"left unused, a copy went {status}; " + (
         f"its process carried on, with a longest timer gap of {after['largest_wall_gap']:.0f}s "
@@ -564,9 +585,9 @@ def sleep(bench: Bench) -> None:
         if kept
         else "its process was started again, so everything in memory was lost"
     )
-    facts += f"; on waking its clock was {off:.0f}s off"
-    if kept and off <= 5 and took > 5:
-        bench.report("sleep", "UNKNOWN", f"{facts}, but reading it took {took:.0f}s; run it again")
+    facts += f"; on waking its clock was {off:.0f} to {most:.0f}s off"
+    if kept and off <= 5 < most:
+        bench.report("sleep", "UNKNOWN", f"{facts}; waking was too slow to tell")
     else:
         bench.report("sleep", "PASS" if kept and off <= 5 else "FAIL", facts)
 
