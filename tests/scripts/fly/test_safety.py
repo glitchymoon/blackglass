@@ -1,0 +1,284 @@
+"""What the scripts may create and delete, how they clean up, and what they print."""
+
+import json
+import signal
+from collections.abc import Callable
+
+import httpx2
+import pytest
+from tests.scripts.fly.standin import ORG_KEY, Request, Response, StandIn, command
+
+from fly.api import ApiError, Redactor, Sprites
+from fly.bench import PROBE
+from fly.run import PREFIX, ForeignNameError, Run
+
+
+def fails_when(matches: Callable[[Request], bool], failure: BaseException | Response, times: int):
+    """A hook that lets `times` matching requests through, then raises or answers."""
+    seen = 0
+
+    def hook(request: Request) -> Response | None:
+        nonlocal seen
+        if not matches(request):
+            return None
+        seen += 1
+        if seen <= times:
+            return None
+        if isinstance(failure, BaseException):
+            raise failure
+        return failure
+
+    return hook
+
+
+def is_probe(request: Request) -> bool:
+    return request.url.path.endswith("/exec") and PROBE in json.loads(request.content)["argv"]
+
+
+def is_fork(request: Request) -> bool:
+    return request.url.path.endswith("/fork")
+
+
+@pytest.mark.parametrize("answer", ["n", "", EOFError()])
+def test_nothing_is_created_without_a_yes(answer: str | BaseException) -> None:
+    standin = StandIn()
+
+    outcome = command(standin, "all", answer=answer)
+
+    assert "at most two at a time" in outcome.output
+    assert outcome.lines[-1] == "Nothing created."
+    assert {request.method for request in standin.requests} == {"GET"}
+    assert outcome.code == 2
+
+
+def test_a_failed_check_is_unknown_and_leaves_nothing() -> None:
+    standin = StandIn()
+    broken = Response(500, json={"error": "boom"})
+    standin.hook = fails_when(is_fork, broken, times=0)
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "PASS    sealed:" not in outcome.output
+    assert outcome.verdicts()["sealed"] == "UNKNOWN"
+    # The later checks still run.
+    assert outcome.verdicts()["speed"] == "UNKNOWN"
+    assert standin.sprites == {}
+    assert outcome.code == 2
+
+
+@pytest.mark.parametrize("after", [0, 1, 2, 3])
+def test_an_interrupt_leaves_nothing(after: int) -> None:
+    standin = StandIn()
+    standin.hook = fails_when(is_probe, KeyboardInterrupt(), times=after)
+
+    outcome = command(standin, "all", "--yes")
+
+    assert outcome.code == 130
+    assert standin.created
+    assert standin.sprites == {}
+    assert standin.grants == {}
+    assert outcome.lines[-1] == "Nothing from this run is left."
+
+
+@pytest.mark.parametrize("path", ["/fork", "/services/http", "/start"])
+def test_a_check_that_fails_part_way_does_not_spoil_the_next_ones(path: str) -> None:
+    standin = StandIn()
+    failures = [Response(500, json={"error": "boom"})]
+
+    def fail_once_in_lifecycle(request: Request) -> Response | None:
+        # The lifecycle check is the first to mint a token; fail the next matching call.
+        minted = bool(standin.children)
+        if minted and failures and request.url.path.endswith(path) and request.method != "GET":
+            return failures.pop()
+        return None
+
+    standin.hook = fail_once_in_lifecycle
+
+    outcome = command(standin, "all", "--yes")
+
+    assert outcome.verdicts()["sleep"] == "PASS"
+    assert outcome.verdicts()["speed"] == "PASS"
+    assert "more than 2 Sprites" not in outcome.output
+    assert standin.sprites == {}
+    assert standin.peak == 2
+
+
+def test_a_template_that_fails_to_build_still_leaves_room_for_the_speed_check() -> None:
+    standin = StandIn()
+    standin.hook = fails_when(is_probe, Response(500, json={"error": "boom"}), times=0)
+
+    outcome = command(standin, "all", "--yes")
+
+    assert outcome.verdicts()["sealed"] == "UNKNOWN"
+    assert outcome.verdicts()["speed"] == "PASS"
+    assert standin.sprites == {}
+
+
+def test_an_error_page_instead_of_json_is_reported_with_its_status() -> None:
+    standin = StandIn(hook=lambda request: Response(502, text="<html>Bad gateway</html>"))
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "502 unreadable" in outcome.output
+    assert outcome.code == 2
+
+
+def test_an_interrupt_while_a_public_grant_is_open_removes_it() -> None:
+    standin = StandIn()
+    standin.hook = fails_when(
+        lambda r: r.url.host.startswith("http--") and r.method == "POST", KeyboardInterrupt(), 0
+    )
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert outcome.code == 130
+    assert standin.grants == {}
+    assert standin.sprites == {}
+
+
+def test_an_interrupt_during_a_create_still_deletes_the_sprite() -> None:
+    standin = StandIn()
+
+    def create_then_interrupt(request: Request) -> Response | None:
+        if request.method == "POST" and request.url.path == "/v1/sprites":
+            standin.api(request)
+            raise KeyboardInterrupt
+        return None
+
+    standin.hook = create_then_interrupt
+
+    command(standin, "sealed", "--yes")
+
+    assert standin.sprites == {}
+    assert standin.deleted == standin.created
+
+
+def test_being_killed_cleans_up_like_ctrl_c() -> None:
+    standin = StandIn()
+    before = signal.getsignal(signal.SIGTERM)
+
+    def terminate(request: Request) -> Response | None:
+        if is_probe(request):
+            signal.raise_signal(signal.SIGTERM)
+        return None
+
+    standin.hook = terminate
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert outcome.code == 130
+    assert standin.sprites == {}
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_what_cannot_be_deleted_is_named() -> None:
+    standin = StandIn()
+    standin.hook = fails_when(
+        lambda r: r.method == "DELETE" and r.url.path.endswith("-tpl"),
+        Response(500, json={"error": "stuck"}),
+        times=0,
+    )
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert any(line.startswith("NOT REMOVED: Sprite blackglass-check-") for line in outcome.lines)
+    assert outcome.code == 1
+
+
+def test_sprites_from_elsewhere_are_never_touched() -> None:
+    standin = StandIn()
+    others = ["my-app", f"{PREFIX}aaaaaa-tpl"]
+    for name in others:
+        standin.add(name)
+
+    outcome = command(standin, "all", "--yes")
+
+    assert set(standin.sprites) == set(others)
+    assert set(standin.deleted) == set(standin.created)
+    assert f"delete them yourself: {PREFIX}aaaaaa-tpl" in outcome.output
+    touched = {r.url.path.split("/")[3] for r in standin.requests if "/sprites/" in r.url.path}
+    assert not touched & set(others)
+
+
+@pytest.mark.parametrize("name", ["my-app", f"{PREFIX}aaaaaa-tpl", ""])
+def test_refuses_to_delete_a_name_this_run_did_not_create(name: str) -> None:
+    standin = StandIn()
+    standin.add(name)
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        api = Sprites(http, ORG_KEY, Redactor(), standin.clock)
+        run = Run(api, standin.clock, "bbbbbb")
+
+        with pytest.raises(ForeignNameError):
+            run.destroy(name)
+
+    assert standin.requests == []
+
+
+def test_a_name_that_already_exists_is_not_ours_to_delete() -> None:
+    standin = StandIn()
+    standin.add(f"{PREFIX}bbbbbb-tpl")
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        api = Sprites(http, ORG_KEY, Redactor(), standin.clock)
+        run = Run(api, standin.clock, "bbbbbb")
+
+        with pytest.raises(ApiError, match="already_exists"):
+            run.create("tpl", {})
+        assert run.cleanup() == []
+
+    assert standin.deleted == []
+
+
+def test_waits_when_the_api_says_it_is_busy() -> None:
+    standin = StandIn()
+    limited = Response(429, headers={"Retry-After": "30"}, json={"error": "rate_limited"})
+    answers = [limited, limited]
+    standin.hook = lambda r: answers.pop() if is_fork(r) and answers else None
+    started = standin.clock.now
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert outcome.verdicts()["sealed"] == "PASS"
+    assert standin.clock.now - started >= 60
+
+
+def test_no_token_is_ever_printed_or_sent_to_a_sprite_url() -> None:
+    standin = StandIn()
+
+    def echo_tokens(request: Request) -> Response | None:
+        # An API that repeats credentials back in its errors, ours and any other.
+        if is_probe(request) or is_fork(request):
+            sent = request.headers["Authorization"]
+            message = f"refused {sent} and FlyV1 fm2_somebodyElse"
+            return Response(500, json={"error": message})
+        return None
+
+    standin.hook = echo_tokens
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "[token]" in outcome.output
+    assert "fm2_" not in outcome.output
+    command(standin := StandIn(), "reachable", "--yes")
+    visits = [r for r in standin.requests if r.url.host.endswith("sprites.app")]
+    assert visits
+    assert not any(ORG_KEY in str(r.headers) for r in visits)
+
+
+def test_a_wrong_token_creates_nothing() -> None:
+    standin = StandIn()
+
+    outcome = command(standin, "all", "--yes", key="fm2_wrong")
+
+    assert "nothing was created" in outcome.output
+    assert "fm2_wrong" not in outcome.output
+    assert standin.created == []
+    assert outcome.code == 2
+
+
+def test_a_missing_token_is_explained() -> None:
+    standin = StandIn()
+
+    outcome = command(standin, "all", "--yes", key="")
+
+    assert "SPRITES_TOKEN" in outcome.output
+    assert standin.requests == []
