@@ -2,8 +2,6 @@
 
 import asyncio
 import logging
-import os
-import ssl
 from contextvars import ContextVar
 from http import HTTPStatus
 from pathlib import PurePosixPath
@@ -15,6 +13,7 @@ from pydantic import BaseModel, Field
 from broker.box.matching import best_match
 from broker.box.settings import BoxSettings
 from broker.interfaces import SourceDocument
+from broker.tls import tls_context
 from contracts import MAX_DOCUMENT_BYTES
 
 # https://developer.box.com/guides/api-calls/allowing-domain-access
@@ -64,14 +63,6 @@ def _check_status(response: httpx2.Response) -> None:
         raise BoxUnavailableError(f"Box answered with status {response.status_code}.")
 
 
-def _tls_context() -> ssl.SSLContext:
-    context = httpx2.create_ssl_context(trust_env=False)
-    # A Sprite with network rules needs Fly.io's own certificate, which it names here.
-    if extra := os.environ.get("SSL_CERT_FILE"):
-        context.load_verify_locations(extra)
-    return context
-
-
 class BoxSource:
     """The `DocumentSource` that reads the configured Box folder."""
 
@@ -80,7 +71,7 @@ class BoxSource:
     ) -> None:
         self._settings = settings
         self._transport = transport
-        self._tls = _tls_context()
+        self._tls = tls_context()
 
     async def fetch(self, employee_id: str, description: str) -> SourceDocument | None:
         """Return the one clear match, or None. A match that is too large or not text is None.

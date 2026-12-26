@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException, Request, status
 from fastapi.testclient import TestClient
 
-from broker.app import create_app
+from broker.app import create_base_app
 from broker.receipts import SqliteReceiptStore, receipts_router
 from contracts import Receipt, SessionStatus, ValueKind
 
@@ -86,7 +86,7 @@ def store(tmp_path: Path) -> Iterator[SqliteReceiptStore]:
 
 @pytest.fixture
 def client(store: SqliteReceiptStore) -> Iterator[TestClient]:
-    app = create_app()
+    app = create_base_app()
     app.include_router(receipts_router(store, FakeLogin()))
     with TestClient(app, follow_redirects=False) as client:
         yield client

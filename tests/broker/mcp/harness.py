@@ -19,7 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from tests.fakes import samples
 from tests.fakes.vault import FakeVault, utc_now
 
-from broker.app import create_app
+from broker.app import create_base_app
 from broker.interfaces import (
     DocumentSource,
     EmployeeLogin,
@@ -179,8 +179,8 @@ class Harness:
         return not self.manager.live and not await self.store.list_all()
 
     def app(self) -> FastAPI:
-        """The broker app, wired the way `app.py` should be."""
-        app = create_app()
+        """The broker app with only the connector in it."""
+        app = create_base_app()
         app.router.routes.append(self.connector.route)
         inner = app.router.lifespan_context
 
