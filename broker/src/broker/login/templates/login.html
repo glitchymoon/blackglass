@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<p>Only you can review your documents, so we need to know it is you.</p>
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+<form method="post" action="/login">
+{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+<label for="employee_id">Employee ID</label>
+<input id="employee_id" name="employee_id" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button>Log in</button>
+</form>
+{% endblock %}

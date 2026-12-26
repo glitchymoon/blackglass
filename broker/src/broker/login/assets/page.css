@@ -1,0 +1,86 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f5f6f7, #15181b);
+  --card: light-dark(#ffffff, #1e2226);
+  --text: light-dark(#1c2126, #e8eaec);
+  --quiet: light-dark(#5a646e, #a3adb7);
+  --line: light-dark(#7d8790, #75808a);
+  --action: light-dark(#1f4e79, #a9cdf0);
+  --on-action: light-dark(#ffffff, #10202f);
+  --problem: light-dark(#a32020, #ffb0a8);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 1rem;
+  background: var(--page);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 26rem;
+  margin: 10vh auto 0;
+  padding: 2rem;
+  background: var(--card);
+  border-radius: 0.5rem;
+}
+
+.product {
+  margin: 0;
+  color: var(--quiet);
+  font-weight: 600;
+}
+
+h1 {
+  margin: 0.25rem 0 1rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+a {
+  color: var(--action);
+}
+
+.problem {
+  color: var(--problem);
+  font-weight: 600;
+}
+
+label {
+  display: block;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
+input {
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  margin-top: 1.5rem;
+  padding: 0.6rem 1.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: var(--action);
+  color: var(--on-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}

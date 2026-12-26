@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Logged in{% endblock %}
+{% block content %}
+<h1>You are logged in</h1>
+<p>You are using Blackglass as <strong>{{ employee_id }}</strong>. To review a document, open the link your AI tool gives you.</p>
+<form method="post" action="/login/end">
+<button>Log out</button>
+</form>
+{% endblock %}
