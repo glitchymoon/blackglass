@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Opening your review{% endblock %}
+{% block head %}<script src="/login/assets/enter.js" defer></script>{% endblock %}
+{% block content %}
+<h1>Opening your review</h1>
+<p>If nothing happens, use the button. It works for one minute; after that, reload this page.</p>
+<form id="enter" method="post" action="{{ origin }}/enter" autocomplete="off">
+<input type="hidden" name="ticket" value="{{ ticket }}">
+<button>Open the review</button>
+</form>
+{% endblock %}
