@@ -1,13 +1,31 @@
 """What is approved must be what was on screen."""
 
 import json
+import time
 
 import pytest
 from tests.fakes import samples
+from tests.fakes.broker import FakeBroker
 from tests.vault.session.conftest import Vault
+from tests.vault.session.standins import (
+    BROKER,
+    Clock,
+    Employee,
+    StandInClueFinder,
+    create_vault_app,
+    open_client,
+)
 
-from contracts import SessionStatus
+from contracts import CompanyTerm, SessionStatus, ValueKind
+from vault.engine import MaskingEngine
+from vault.interfaces import ClueReport, ReviewProblem
 from vault.session.readable import readable
+
+
+class NoClues(StandInClueFinder):
+    async def find_clues(self, masked_text: str) -> ClueReport:
+        return ClueReport((), used_model=False)
+
 
 OVERRIDE, ZERO_WIDTH = "\u202e", "\u200b"
 
@@ -23,10 +41,14 @@ OVERRIDE, ZERO_WIDTH = "\u202e", "\u200b"
         ("a\u200cb\u200dc", "abc"),
         ("\u0645\u200c\u200d\u200c\u062e", "\u0645\u062e"),
         ("Acme\x0cCorp", "Acme\nCorp"),
+        ("A\u034fc\ufe0fm\u3164e\ufe00\u180b", "Acme"),
+        ("\u00e9\u200d\u200b\u200d\u00e9", "\u00e9\u00e9"),
+        ("\u2764\ufe0f\ufe0f\ufe0e", "\u2764\ufe0f"),
     ],
 )
 def test_removes_what_nobody_can_see(text: str, shown: str) -> None:
     assert readable(text) == shown
+    assert readable(shown) == shown
 
 
 @pytest.mark.parametrize(
@@ -42,21 +64,55 @@ def test_keeps_what_ordinary_writing_needs(text: str) -> None:
     assert readable(text) == text
 
 
-def test_only_the_visible_text_is_released(vault: Vault) -> None:
+def test_an_edit_that_looked_different_needs_a_new_approval(vault: Vault) -> None:
     employee = vault.reach(SessionStatus.IN_REVIEW)
 
-    assert employee.post("approve", text=f"a {OVERRIDE}XYZ{ZERO_WIDTH}\r\nb")[0] == 303
+    status, page = employee.post("approve", text=f"a {OVERRIDE}XYZ{ZERO_WIDTH}\r\nb")
 
+    assert status == 422
+    shown = json.loads(page)
+    assert shown["text"] == "a XYZ\nb"
+    assert shown["problem"] == ReviewProblem.CHANGED
+    assert vault.release().status is SessionStatus.IN_REVIEW
+    assert employee.post("approve", text=shown["text"])[0] == 303
     assert vault.release().text == "a XYZ\nb"
 
 
-def test_the_leak_check_sees_the_visible_text(vault: Vault) -> None:
+@pytest.mark.parametrize("text", ["", " \r\n", ZERO_WIDTH])
+def test_an_empty_text_is_not_released(vault: Vault, text: str) -> None:
     employee = vault.reach(SessionStatus.IN_REVIEW)
 
-    status, page = employee.post("approve", text=f"Ac{ZERO_WIDTH}me Corp")
+    status, page = employee.post("approve", text=text)
 
     assert status == 422
-    assert json.loads(page)["text"] == "Acme Corp"
+    assert json.loads(page)["problem"] == ReviewProblem.EMPTY
+    assert vault.release().status is SessionStatus.IN_REVIEW
+
+
+def test_a_hidden_character_cannot_carry_a_name_past_the_real_engine() -> None:
+    terms = (CompanyTerm(value="Ac\u0001me", kind=ValueKind.COMPANY),)
+    app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
+    broker = FakeBroker()
+    body = broker.ingest_request().model_copy(
+        update={
+            "document": "Ac\u034fme and Acme and \u00e9 \u200dAcme".encode(),
+            "company_terms": terms,
+        }
+    )
+    with open_client(app) as client:
+        assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success
+        employee = Employee(client, broker)
+        deadline = time.monotonic() + 5
+        while (page := employee.page())["page"] != "review":
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        text = str(page["text"])
+        assert text == "[COMPANY_1] and [COMPANY_1] and \u00e9 [COMPANY_1]"
+        employee.csrf = str(page["csrf"])
+        assert employee.post("approve", text="Ac\u034fme")[0] == 422
+        assert employee.post("approve", text="Acme")[0] == 422
+        # The text nobody changed is approved at the first click.
+        assert employee.post("approve", text=text)[0] == 303
 
 
 def test_the_document_and_the_answer_are_cleaned_too(vault: Vault) -> None:
@@ -67,7 +123,7 @@ def test_the_document_and_the_answer_are_cleaned_too(vault: Vault) -> None:
     response = vault.client.post(
         "/ingest",
         json=body.model_dump(mode="json"),
-        headers={"Authorization": "Bearer fake-broker-token-of-32-characters"},
+        headers=BROKER,
     )
     assert response.status_code == 202
     employee = vault.enter()

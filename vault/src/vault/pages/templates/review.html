@@ -13,6 +13,13 @@
     <dd>{{ task }}</dd>
   </dl>
 
+  {% if problem %}
+  <section class="alert" role="alert" aria-labelledby="problem-title">
+    <h2 id="problem-title">Not approved. Nothing was sent.</h2>
+    <p>{{ problem }}</p>
+  </section>
+  {% endif %}
+
   {% if leaks %}
   <section class="alert" role="alert" aria-labelledby="blocked-title">
     <h2 id="blocked-title">Not approved. Nothing was sent.</h2>
@@ -84,7 +91,7 @@
     <section aria-labelledby="clues-title">
       <h2 id="clues-title">Possible clues</h2>
       {# The gate passes no clues with an edited text, so it was not checked. #}
-      {% if leaks and not clues %}
+      {% if (leaks or problem) and not clues %}
       <p>Clues are not checked again on edited text.</p>
       {% else %}
       <p class="note">{% if used_model %}Checked by the local model inside this vault.{% else %}The local model did not answer, so fixed rules checked the text.{% endif %} Clues are advice. They do not block approval.</p>

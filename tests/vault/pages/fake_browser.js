@@ -20,7 +20,10 @@ const element = (props) => ({
 const reply = ({ status, body }) => ({
   ok: status === 200,
   status,
-  text: async () => body,
+  text: async () => {
+    if (body === null) throw new TypeError("cut off");
+    return body;
+  },
   json: async () => JSON.parse(body),
 });
 

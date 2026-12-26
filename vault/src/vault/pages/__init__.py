@@ -70,6 +70,7 @@ class Pages:
                     page.leaks, _quoted(page.text, page.leaks), strict=True
                 )
             ],
+            problem=page.problem.value if page.problem else None,
             csrf=page.csrf,
         )
 

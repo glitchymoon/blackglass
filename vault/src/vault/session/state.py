@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import ClassVar, Final
 
@@ -154,7 +154,13 @@ class Session:
             clues_flagged=0,
             approvals_blocked=0,
         )
-        document = Preparing(original, readable(request.task), request.company_terms)
+        # Cleaned like the document, or a term could no longer be found in it.
+        terms = tuple(
+            term.model_copy(update={"value": value})
+            for term in request.company_terms
+            if (value := readable(term.value).strip())
+        )
+        document = Preparing(original, readable(request.task), terms)
         self._state = document
         self._preparation = asyncio.create_task(self._prepare(document))
 
@@ -207,7 +213,9 @@ class Session:
         return result
 
     def _mask(self, document: Preparing) -> MaskedDocument:
-        return self._engine.mask(readable(document.original), document.terms)
+        masked = self._engine.mask(readable(document.original), document.terms)
+        # A placeholder can leave a joiner behind that belonged to the hidden value.
+        return replace(masked, text=readable(masked.text))
 
     async def _prepare(self, document: Preparing) -> None:
         try:

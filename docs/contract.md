@@ -104,7 +104,9 @@ browser history.
   is followed.
 - `text` has CRLF line endings turned into LF before it is checked and released.
 - Characters that cannot be seen, or that change the order of the text on screen, are removed from
-  the document, the task, `text` and the answer. So what the employee reads is all there is.
+  the document, the task, the company terms, `text` and the answer. So what the employee reads is
+  all there is. If that changes `text`, or leaves it empty, the answer is `422` and the review page
+  with the cleaned text, which needs a new approval.
 - A wrong status gets `409`. For approve, reject and finish it comes with the page for the current
   status, because the session may have expired just before the click.
 - The broker's ticket page needs its own policy, the same as below but with `form-action` set to

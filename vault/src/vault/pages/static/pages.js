@@ -13,13 +13,15 @@ if (waiting) {
         signal: AbortSignal.timeout(10000),
       });
       offline.hidden = response.ok;
-      failures = response.ok ? 0 : failures + 1;
       // The vault answered that this browser may not look, which asking again cannot change.
       if (response.status >= 400 && response.status < 500) {
         failures = Infinity;
+      } else if (!response.ok) {
+        failures += 1;
       }
       if (response.ok) {
         const next = new DOMParser().parseFromString(await response.text(), "text/html");
+        failures = 0;
         if (next.getElementById("waiting")?.dataset.status !== waiting.dataset.status) {
           location.replace("/review");
           return;

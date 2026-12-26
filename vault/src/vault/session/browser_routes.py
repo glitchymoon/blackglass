@@ -6,14 +6,20 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from vault.interfaces import AnswerPage, DrillResult, Leak, PageRenderer, ReviewPage
+from vault.interfaces import AnswerPage, DrillResult, Leak, PageRenderer, ReviewPage, ReviewProblem
 from vault.session.readable import readable
 from vault.session.state import Answered, Ended, InReview, Session, State, run_slow
 
 COOKIE: Final = "__Host-review"
 
 
-def _review_page(review: InReview, csrf: str, text: str, leaks: Sequence[Leak]) -> ReviewPage:
+def _review_page(
+    review: InReview,
+    csrf: str,
+    text: str,
+    leaks: Sequence[Leak] = (),
+    problem: ReviewProblem | None = None,
+) -> ReviewPage:
     # Clue offsets fit the masked text only.
     clues = review.clues if text == review.masked.text else replace(review.clues, findings=())
     return ReviewPage(
@@ -23,13 +29,14 @@ def _review_page(review: InReview, csrf: str, text: str, leaks: Sequence[Leak]) 
         clues=clues,
         leaks=leaks,
         csrf=csrf,
+        problem=problem,
     )
 
 
 def _render(renderer: PageRenderer, state: State, csrf: str) -> str:
     match state:
         case InReview():
-            return renderer.review(_review_page(state, csrf, state.masked.text, ()))
+            return renderer.review(_review_page(state, csrf, state.masked.text))
         case Answered():
             return renderer.answer(
                 AnswerPage(
@@ -96,18 +103,27 @@ def create_browser_router(session: Session, renderer: PageRenderer) -> APIRouter
         return await current_page(csrf)
 
     async def approve(
-        csrf: Annotated[str, Depends(require_csrf)], text: Annotated[str, Form()]
+        csrf: Annotated[str, Depends(require_csrf)], text: Annotated[str, Form()] = ""
     ) -> Response:
         """Release exactly this text to the AI, unless the leak check finds something in it."""
         # Browsers submit text boxes with CRLF line endings.
-        shown = readable(text.replace("\r\n", "\n"))
+        submitted = text.replace("\r\n", "\n")
+        shown = readable(submitted)
 
         async def decide() -> Response:
             review = session.require(InReview)
-            leaks = await session.approve(shown)
-            if not leaks:
-                return RedirectResponse("/review", status.HTTP_303_SEE_OTHER)
-            page = _review_page(review, csrf, shown, leaks)
+            leaks: Sequence[Leak] = ()
+            if not shown.strip():
+                problem = ReviewProblem.EMPTY
+            elif shown != submitted:
+                # On screen it may have looked different, so this click approved something else.
+                problem = ReviewProblem.CHANGED
+            else:
+                problem = None
+                leaks = await session.approve(shown)
+                if not leaks:
+                    return RedirectResponse("/review", status.HTTP_303_SEE_OTHER)
+            page = _review_page(review, csrf, shown, leaks, problem)
             html = await run_slow(renderer.review, page)
             session.require_unchanged(review)
             return HTMLResponse(html, status.HTTP_422_UNPROCESSABLE_CONTENT)

@@ -132,6 +132,7 @@ def test_the_waiting_page_moves_on_to_a_final_page() -> None:
         ({"status": 403, "body": "{}"}, 1),
         ({"status": 409, "body": "{}"}, 1),
         ({"status": 502, "body": "bad gateway"}, 20),
+        ({"status": 200, "body": None}, 20),
         (None, 20),
     ],
 )

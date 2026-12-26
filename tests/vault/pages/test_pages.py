@@ -20,6 +20,7 @@ from vault.interfaces import (
     Reason,
     RestoredAnswer,
     ReviewPage,
+    ReviewProblem,
 )
 from vault.pages import STATIC_PATH, Pages, static_files
 
@@ -484,3 +485,13 @@ def test_text_no_page_can_carry_is_marked_not_dropped() -> None:
     for html in (review_page(text, task=text, hidden=hidden), answer_page(text)):
         html.encode("utf-8")
         assert "a\ufffdb?c" in Document(html).panes()
+
+
+@pytest.mark.parametrize("problem", ReviewProblem)
+def test_a_text_that_was_not_approved_says_why(problem: ReviewProblem) -> None:
+    page = ReviewPage("text", "task", {}, ClueReport((), used_model=True), (), "token", problem)
+
+    [alert] = [e for e in Document(PAGES.review(page)).all("section") if "role" in e.attrs]
+
+    assert "Nothing was sent" in alert.text
+    assert problem.value in alert.text
