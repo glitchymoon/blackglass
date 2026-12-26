@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_marked.html" import marked %}
+
+{% block title %}Review{% endblock %}
+
+{% block main %}
+<main class="page">
+  <h1>Review before anything is sent</h1>
+  <p class="lead">Your AI tool has not seen the document. It gets only what you approve here.</p>
+
+  <dl class="task">
+    <dt>Task</dt>
+    <dd>{{ task }}</dd>
+  </dl>
+
+  {% if leaks %}
+  <section class="alert" role="alert" aria-labelledby="blocked-title">
+    <h2 id="blocked-title">Not approved. Nothing was sent.</h2>
+    <p>Your text would show the AI something that should stay hidden. Change or remove it in the text box, then approve again. Your edit has been kept.</p>
+    <ul class="found">
+      {% for quote, kind, reason in leaks %}
+      <li>
+        {% if quote %}<q>{{ quote }}</q>{% else %}<span>A part whose position could not be shown</span>{% endif %}
+        <span class="why">{{ kind }}. {{ reason }}.</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <div class="columns two">
+    <section class="column">
+      <h2><label for="text">This is exactly what the AI will see</label></h2>
+      <p class="note">You can edit it, for example to make a telling detail more general.</p>
+      {# HTML drops one newline straight after <textarea>, so give it one that is not the text's. #}
+      <textarea id="text" name="text" form="approve" class="doc pane" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">{{ "\n" }}{{ text }}</textarea>
+    </section>
+
+    <section class="column">
+      <div class="column-title">
+        <h2 id="marked-title">What was hidden and flagged</h2>
+        <p id="stale" class="stale" role="status" hidden>No longer matches your edit</p>
+      </div>
+      <ul class="legend">
+        <li><mark class="hidden">[Hidden value]</mark></li>
+        <li><mark class="clue">Possible clue</mark></li>
+        {% if leaks %}<li><mark class="leak">Would leak</mark></li>{% endif %}
+      </ul>
+      <div class="doc pane" tabindex="0" role="region" aria-labelledby="marked-title">{{ marked(segments) }}</div>
+    </section>
+  </div>
+
+  <div class="actions">
+    <form id="approve" method="post" action="/review/approve">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="button primary">Approve and send to AI</button>
+    </form>
+    <form method="post" action="/review/reject">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="button">Reject, send nothing</button>
+    </form>
+  </div>
+
+  <div class="details">
+    <section aria-labelledby="hidden-title">
+      <h2 id="hidden-title">Hidden values</h2>
+      {% if hidden %}
+      <p class="note">Only you see this list. The AI gets the placeholder, never the value.</p>
+      <ul class="values">
+        {% for placeholder, original, kind, reason in hidden %}
+        <li>
+          <mark class="hidden">{{ placeholder }}</mark>
+          <span class="value">{{ original }}</span>
+          <span class="why">{{ kind }}. {{ reason }}.</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p>Nothing was hidden automatically. Read the text carefully.</p>
+      {% endif %}
+    </section>
+
+    <section aria-labelledby="clues-title">
+      <h2 id="clues-title">Possible clues</h2>
+      {# The gate passes no clues with an edited text, so it was not checked. #}
+      {% if leaks and not clues %}
+      <p>Clues are not checked again on edited text.</p>
+      {% else %}
+      <p class="note">{% if used_model %}Checked by the local model inside this vault.{% else %}The local model did not answer, so fixed rules checked the text.{% endif %} Clues are advice. They do not block approval.</p>
+      {% if clues %}
+      <ul class="found">
+        {% for quote, reason in clues %}
+        <li>
+          {% if quote %}<q>{{ quote }}</q>{% else %}<span>A part whose position could not be shown</span>{% endif %}
+          <span class="why">{{ reason }}. Found by {% if used_model %}the local model{% else %}fixed rules{% endif %}.</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p>No identifying phrases were flagged. That does not mean there are none.</p>
+      {% endif %}
+      {% endif %}
+    </section>
+
+    {% include "_drill.html" %}
+  </div>
+</main>
+{% endblock %}

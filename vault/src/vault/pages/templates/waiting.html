@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% set heading, detail = {
+  "preparing": ("Preparing your document", "Names and secrets are being hidden. Your AI tool has not seen anything."),
+  "approved": ("Approved. Waiting for the answer", "Your AI tool can now read the text you approved, and nothing else. Go back to it. The answer will appear here."),
+}.get(status, ("Waiting", "This page is waiting for the vault.")) %}
+
+{% block title %}{{ heading }}{% endblock %}
+
+{% block head %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endblock %}
+
+{% block main %}
+<main id="waiting" class="page message" data-status="{{ status }}">
+  <h1>{{ heading }}</h1>
+  <p class="lead">{{ detail }}</p>
+  <p class="note">This page updates by itself.</p>
+  <p id="offline" class="stale" role="status" hidden>This page cannot reach the vault. The session may have ended.</p>
+</main>
+{% endblock %}

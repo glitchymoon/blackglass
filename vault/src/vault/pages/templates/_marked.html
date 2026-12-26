@@ -1,0 +1,2 @@
+{# On one line: any space added here would show up as part of the document. #}
+{% macro marked(segments) %}{% for segment in segments %}{% if segment.marks %}<mark class="{{ segment.marks }}">{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}{% endmacro %}

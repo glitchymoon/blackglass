@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_marked.html" import marked %}
+
+{% block title %}Answer{% endblock %}
+
+{% block main %}
+<main class="page">
+  <h1>Your answer, with the names back</h1>
+  <p class="lead">The names were put back inside this vault. Your AI tool cannot see this page.</p>
+
+  {% if warnings %}
+  <section class="alert" aria-labelledby="warnings-title">
+    <h2 id="warnings-title">Check these before you use the answer</h2>
+    <ul class="found">
+      {% for quote, reason in warnings %}
+      <li>
+        {% if quote %}<q>{{ quote }}</q>{% else %}<span>A part whose position could not be shown</span>{% endif %}
+        <span class="why">{{ reason }}.</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <div class="columns three">
+    <section class="column">
+      <h2 id="original-title">Original document</h2>
+      <p class="note">Before anything was hidden.</p>
+      <div class="doc pane" tabindex="0" role="region" aria-labelledby="original-title">{{ original }}</div>
+    </section>
+
+    <section class="column">
+      <h2 id="approved-title">What the AI saw</h2>
+      <p class="note">Exactly the text you approved.</p>
+      <div class="doc pane" tabindex="0" role="region" aria-labelledby="approved-title">{{ marked(approved) }}</div>
+    </section>
+
+    <section class="column finished">
+      <h2 id="answer-title">Finished answer</h2>
+      <p class="note">{% if warnings %}Marked parts need a look.{% else %}Ready to copy.{% endif %}</p>
+      <div class="doc pane" tabindex="0" role="region" aria-labelledby="answer-title">{{ marked(answer) }}</div>
+    </section>
+  </div>
+
+  <div class="actions">
+    <form method="post" action="/review/finish">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="button primary">Finish</button>
+    </form>
+    <p class="note">Finishing deletes the document and this answer from the vault. Copy what you need first.</p>
+  </div>
+
+  <div class="details">
+    {% include "_drill.html" %}
+  </div>
+</main>
+{% endblock %}

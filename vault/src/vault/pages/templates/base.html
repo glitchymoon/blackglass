@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {# A translation service would be sent the document. #}
+  <meta name="google" content="notranslate">
+  <title>{% block title %}{% endblock %} · Blackglass</title>
+  <link rel="stylesheet" href="{{ static }}/pages.css">
+  <script src="{{ static }}/pages.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="bar">
+    <p class="brand">Blackglass</p>
+    <p class="bar-note">Private vault for this one document</p>
+  </header>
+  {% block main %}{% endblock %}
+</body>
+</html>
