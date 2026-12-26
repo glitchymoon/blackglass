@@ -17,8 +17,9 @@ from contracts import AnswerRequest, Receipt, ReleaseResponse, SessionStatus, Va
 from tests.fakes import samples
 from tests.fakes.broker import FakeBroker
 from tests.fakes.vault import FakeVault
+from tests.vault.session.standins import DemoEngine, Employee, create_vault_app, open_client
 
-TOKEN = "fake-broker-token"  # noqa: S105
+TOKEN = "fake-broker-token-of-32-characters"  # noqa: S105
 CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer"), ("GET", "/receipt")]
 
 
@@ -65,12 +66,28 @@ class VaultUnderTest:
         assert self.release().status is SessionStatus.IN_REVIEW
 
 
-@pytest.fixture(params=["fake"])
-def vault() -> Iterator[VaultUnderTest]:
+@pytest.fixture(params=["fake", "real"])
+def vault(request: pytest.FixtureRequest) -> Iterator[VaultUnderTest]:
     clock = Clock()
-    fake = FakeVault(TOKEN, clock)
-    with TestClient(fake.app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
-        yield VaultUnderTest(client, clock, fake.approve, fake.finish)
+    if request.param == "fake":
+        fake = FakeVault(TOKEN, clock)
+        with TestClient(fake.app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+            yield VaultUnderTest(client, clock, fake.approve, fake.finish)
+        return
+
+    # Replace DemoEngine with the engine of part 1 once it is merged.
+    app = create_vault_app(token=TOKEN, clock=clock, engine=DemoEngine())
+    with open_client(app) as client:
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        broker = FakeBroker()
+
+        def approve(text: str) -> None:
+            assert Employee(client, broker).post("approve", text=text)[0] in {303, 422}
+
+        def finish() -> None:
+            assert Employee(client, broker).post("finish")[0] == 200
+
+        yield VaultUnderTest(client, clock, approve, finish, broker)
 
 
 @pytest.mark.parametrize(("method", "path"), CALLS)
