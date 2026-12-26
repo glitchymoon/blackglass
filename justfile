@@ -56,6 +56,6 @@ wt name:
 wt-list:
     git worktree list
 
-# Remove Claude worktrees that are clean and merged. Lists them and asks first.
+# Remove Claude and T3 worktrees that are clean and merged. Lists them and asks first.
 wt-clean *args:
     uv run python scripts/wt_clean.py {{ args }}

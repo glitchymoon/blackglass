@@ -1,4 +1,4 @@
-"""Remove finished worktrees under `.claude/worktrees/`, keeping anything that holds work.
+"""Remove finished worktrees made by Claude Code or T3 Code, keeping anything that holds work.
 
 A worktree is removed only if it is clean, its branch is merged into main, and it holds no
 ignored file that could not be rebuilt. Git is never asked to force anything.
@@ -96,10 +96,14 @@ def lost_ignored_files(worktree: Path, main: Path) -> list[str]:
     return lost
 
 
+def agent_worktree_homes(main: Path) -> tuple[Path, Path]:
+    return main / ".claude" / "worktrees", Path.home().resolve() / ".t3" / "worktrees" / main.name
+
+
 def keep_reason(worktree: Worktree, main: Path, current: Path) -> str | None:
     """Say why a worktree must stay, or return None if it is safe to remove."""
-    if not worktree.path.is_relative_to(main / ".claude" / "worktrees"):
-        return "not under .claude/worktrees"
+    if not any(worktree.path.is_relative_to(home) for home in agent_worktree_homes(main)):
+        return "not made by Claude Code or T3 Code"
     if worktree.locked:
         return "locked, possibly in use"
     if worktree.missing:
@@ -167,7 +171,7 @@ def confirmed() -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Remove finished Claude worktrees.")
+    parser = argparse.ArgumentParser(description="Remove finished agent worktrees.")
     parser.add_argument("--yes", action="store_true", help="remove without asking")
     return clean(Path.cwd(), assume_yes=parser.parse_args().yes)
 

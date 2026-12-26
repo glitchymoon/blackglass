@@ -133,7 +133,17 @@ def test_keeps_commits_made_after_the_squash_merge(
     assert worktree.exists()
 
 
-def test_keeps_worktree_outside_the_claude_directory(repo: Path) -> None:
+def test_removes_finished_t3_worktree(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(repo.parent))
+    worktree = repo.parent / ".t3" / "worktrees" / "repo" / "part-1-abc"
+    git(repo, "worktree", "add", "-b", "part-1", str(worktree))
+
+    wt_clean.clean(repo, assume_yes=True)
+
+    assert not worktree.exists()
+
+
+def test_keeps_worktree_outside_the_agent_directories(repo: Path) -> None:
     elsewhere = repo.parent / "elsewhere"
     git(repo, "worktree", "add", "-b", "other", str(elsewhere))
 

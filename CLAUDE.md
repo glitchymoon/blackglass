@@ -50,4 +50,4 @@ it is exactly what CI runs. `just --list` shows the rest.
 
 `just wt <name>` starts Claude Code in `.claude/worktrees/<name>` on branch `worktree-<name>`.
 Run `just setup` there first; it gets its own `.venv` and ports. `just wt-clean` removes only
-worktrees that are clean and merged. Don't remove worktrees by hand with `--force`.
+worktrees that are clean and merged, including ones T3 Code made. Don't remove worktrees by hand with `--force`.
