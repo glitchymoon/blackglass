@@ -291,14 +291,65 @@ def test_a_visitor_who_leaves_still_counts_until_the_check_ends(
         go_on.set()
 
 
-def test_the_limiter_remembers_a_limited_number_of_keys() -> None:
-    now = 0.0
-    limiter = GuessLimiter(1, lambda: now)
+def test_a_full_limiter_forgets_the_oldest_and_still_lets_new_visitors_in() -> None:
+    limiter = GuessLimiter(1, lambda: 0.0)
+    for i in range(1000):
+        assert limiter.allow(i)
 
-    assert all(limiter.allow(i) for i in range(1000))
-    assert not limiter.allow("one more")
-    now = 60.0
-    assert limiter.allow("one more")
+    assert limiter.allow("new")
+    assert not limiter.allow("new")
+    assert not limiter.allow(1)
+    assert limiter.allow(0)
+
+
+def test_waiting_visitors_who_leave_keep_their_places(monkeypatch: pytest.MonkeyPatch) -> None:
+    go_on = threading.Event()
+
+    def slow(*_: object) -> bool:
+        return not go_on.wait(10)
+
+    monkeypatch.setattr("broker.login.service.password_matches", slow)
+
+    async def leave() -> int:
+        login = PasswordLogin(employees())
+        waiting = [
+            asyncio.create_task(refused(login, (f"nobody-{i}", f"192.0.2.{i}"))) for i in range(22)
+        ]
+        await asyncio.sleep(0.05)
+        for task in waiting:
+            task.cancel()
+        await asyncio.gather(*waiting, return_exceptions=True)
+        turned_away = await refused(login, *((f"o-{i}", f"198.51.100.{i}") for i in range(5)))
+        go_on.set()
+        return turned_away
+
+    try:
+        assert asyncio.run(leave()) == 5
+    finally:
+        go_on.set()
+
+
+def test_a_refused_or_failed_attempt_gives_its_place_back() -> None:
+    async def attempts() -> bool:
+        login = PasswordLogin(employees())
+        # 20 are checked and 40 are over the limit of their address.
+        for _ in range(3):
+            await refused(login, *((f"nobody-{i}", "192.0.2.1") for i in range(20)))
+        broken = PasswordLogin(employees())
+        broken._checks.shutdown()  # pyright: ignore[reportPrivateUsage]
+        for i in range(30):
+            with pytest.raises(RuntimeError):
+                await refused_raising(broken, f"192.0.2.{i}")
+        signed_in = await login.sign_in(
+            ALICE, PASSWORDS[ALICE], known_browser="", address="192.0.2.9"
+        )
+        return signed_in is not None
+
+    assert asyncio.run(attempts())
+
+
+async def refused_raising(login: PasswordLogin, address: str) -> None:
+    await login.sign_in(ALICE, WRONG, known_browser="", address=address)
 
 
 def test_parallel_guesses_all_count() -> None:

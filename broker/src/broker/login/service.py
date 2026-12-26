@@ -116,22 +116,24 @@ class PasswordLogin:
         known = secrets.compare_digest(known_browser.encode(), proof.encode())
         if known:
             limiter, key = self._known_limiter, employee_id
-        else:
-            limiter, key = self._limiter, (employee_id, address)
-            if not self._address_limiter.allow(address):
+            if not limiter.allow(key):
                 raise TooManyAttemptsError
-        if not limiter.allow(key):
-            raise TooManyAttemptsError
-
-        if known:
             check = self._known_checks.submit(password_matches, password, password_hash)
         else:
+            limiter, key = self._limiter, (employee_id, address)
+            # First of all, so that attempts nobody has time for leave no trace in the limiters.
             if not self._places.acquire(blocking=False):
                 raise TooManyAttemptsError
-            check = self._checks.submit(password_matches, password, password_hash)
-            # When the work ends, not the request: a visitor who leaves does not stop the thread.
+            try:
+                if not self._address_limiter.allow(address) or not limiter.allow(key):
+                    raise TooManyAttemptsError
+                check = self._checks.submit(password_matches, password, password_hash)
+            except BaseException:
+                self._places.release()
+                raise
             check.add_done_callback(lambda _: self._places.release())
-        matches = await asyncio.wrap_future(check)
+        # Shielded, because the work goes on when a visitor leaves and has to keep its place.
+        matches = await asyncio.shield(asyncio.wrap_future(check))
         if employee is None or not matches:
             return None
 

@@ -26,7 +26,8 @@ class GuessLimiter:
         now = self._clock()
         self._windows = {k: w for k, w in self._windows.items() if now < w.ends_at}
         if key not in self._windows and len(self._windows) >= _MAX_KEYS:
-            return False
+            # Forget the oldest. Refusing the new one would let strangers lock everybody out.
+            del self._windows[next(iter(self._windows))]
         window = self._windows.setdefault(key, _Window(now + WINDOW_SECONDS))
         if window.attempts >= self._attempts:
             return False
