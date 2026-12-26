@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from contextlib import nullcontext
 from contextvars import ContextVar
 from http import HTTPStatus
 from typing import Final
@@ -22,6 +23,7 @@ from contracts import (
 
 # The largest answer is the approved text, which JSON escaping can make six times longer.
 MAX_RESPONSE_BYTES: Final = 8 * MAX_DOCUMENT_BYTES
+MAX_RECEIPT_BYTES: Final = 64 * 1024
 # At once, to one vault. Each can hold an answer of that size in memory.
 MAX_CALLS_PER_VAULT: Final = 2
 _REQUEST_TIMEOUT: Final = 10.0
@@ -104,7 +106,14 @@ class HttpVaultClient:
         headers = {"Authorization": f"Bearer {vault.token}", "Accept-Encoding": "identity"}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        places = self._places.setdefault(vault.base_url, asyncio.Semaphore(MAX_CALLS_PER_VAULT))
+        # A receipt is small and must not wait: the vault is deleted soon after it is asked for.
+        is_receipt = path == "/receipt"
+        limit = MAX_RECEIPT_BYTES if is_receipt else MAX_RESPONSE_BYTES
+        places = (
+            nullcontext()
+            if is_receipt
+            else self._places.setdefault(vault.base_url, asyncio.Semaphore(MAX_CALLS_PER_VAULT))
+        )
         with anyio.fail_after(_CALL_DEADLINE):
             # trust_env off: a proxy variable must not see the document or the token.
             async with (
@@ -125,6 +134,6 @@ class HttpVaultClient:
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
                     content += chunk
-                    if len(content) > MAX_RESPONSE_BYTES:
+                    if len(content) > limit:
                         raise VaultUnavailableError("The vault's answer is too large.")
                 return response.status_code, bytes(content)
