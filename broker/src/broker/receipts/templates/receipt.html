@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Receipt · Blackglass</title>
+<link rel="stylesheet" href="/receipts/receipt.css">
+</head>
+<body>
+<main>
+<header>
+<p class="product">Blackglass receipt</p>
+<h1>{{ headline }}</h1>
+<p>{{ detail }}</p>
+{% if not final %}
+<p>This receipt was saved before the session ended.</p>
+{% endif %}
+</header>
+
+<p class="release">
+{% if released %}
+<strong>The AI tool was allowed to read the approved text.</strong>
+The employee approved the exact text first.
+{% elif final %}
+<strong>Nothing was released to the AI.</strong>
+The text was never approved.
+{% else %}
+<strong>Nothing had been released to the AI.</strong>
+The text had not been approved.
+{% endif %}
+</p>
+
+<p>Blackglass lets an employee use an AI tool on a confidential file. It hides names and secrets,
+and the employee decides what the AI may see.</p>
+
+<dl>
+<div class="hidden-values">
+<dt>Values hidden</dt>
+<dd>
+{% if hidden %}
+<ul>
+{% for label, count in hidden %}
+<li><span>{{ label }}</span> <b>{{ count }}</b></li>
+{% endfor %}
+</ul>
+<p class="note">Each different value counts once, however often it appears.</p>
+{% else %}
+None recorded
+{% endif %}
+</dd>
+</div>
+
+<div>
+<dt>Clues pointed out</dt>
+<dd>{{ receipt.clues_flagged }}
+<p class="note">Phrases that could identify someone without naming them.</p>
+</dd>
+</div>
+
+<div>
+<dt>Approvals stopped by the leak check</dt>
+<dd>{{ receipt.approvals_blocked }}
+<p class="note">Times the text still held something that had to stay hidden.</p>
+</dd>
+</div>
+
+<div>
+<dt>Approved</dt>
+<dd>{{ approved }}</dd>
+</div>
+
+<div>
+<dt>Isolation test</dt>
+<dd>{{ drill }}
+<p class="note">A test that tries to reach the internet from the sealed space holding the document.</p>
+</dd>
+</div>
+
+<div>
+<dt>Employee</dt>
+<dd>{{ receipt.employee_id }}</dd>
+</div>
+
+<div>
+<dt>Session</dt>
+<dd class="id">{{ receipt.session_id }}</dd>
+</div>
+</dl>
+
+<footer>This receipt keeps no document text.</footer>
+</main>
+</body>
+</html>
