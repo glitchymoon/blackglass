@@ -1,0 +1,48 @@
+# Project guide for Claude Code
+
+Employees use their own AI tool on confidential files, and the AI sees only text the employee
+approved. This repository is an early scaffold: the apps only answer `GET /health`.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `broker/` | MCP endpoint, login, file fetch, vault lifecycle. Never opens document text. |
+| `vault/` | Sealed, one per session. Detects and masks, serves review, restores names. |
+| `contracts/` | The only code both import: the API contract. |
+| `policies/`, `demo/`, `docs/` | Empty for now. |
+| `scripts/` | Dev server, worktree cleanup, push guard. |
+| `tests/` | All tests, one folder per package, plus the boundary test. |
+
+A uv workspace: each of the first three is its own package with its own dependencies, sharing
+one lockfile. Add a dependency with `uv add --package <name> <dependency>`.
+
+## Commands
+
+`just setup`, `just dev`, `just test`, `just fix`. Run `just check` before saying work is done:
+it is exactly what CI runs. `just --list` shows the rest.
+
+## Security rules
+
+- Never log or return document text, secrets or the placeholder map outside the vault. This
+  covers error responses, exception messages, URLs and telemetry.
+- No real client data anywhere: tests, demo files and examples use made-up samples only.
+- The vault makes no outbound network calls. No HTTP clients, telemetry exporters or SDKs that
+  phone home in `vault/`.
+- `broker` and `vault` never import each other. `tests/test_boundaries.py` enforces it.
+- A change to `contracts/` needs the agreement of both owners, broker and vault.
+- Never read or commit `.env` files. `.env.example` holds names, never values.
+
+## Conventions
+
+- Python 3.12 through uv. Ruff, Pyright (strict) and pytest must pass without new ignores.
+- FastAPI rules: `.claude/rules/fastapi.md`. Comments and docstrings: `.claude/rules/comments.md`.
+- Don't add a helper, setting or file until something uses it.
+- Don't push to `main`. Work on a branch and open a pull request.
+- Don't skip hooks with `--no-verify`.
+
+## Worktrees
+
+`just wt <name>` starts Claude Code in `.claude/worktrees/<name>` on branch `worktree-<name>`.
+Run `just setup` there first; it gets its own `.venv` and ports. `just wt-clean` removes only
+worktrees that are clean and merged. Don't remove worktrees by hand with `--force`.
