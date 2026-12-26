@@ -33,7 +33,7 @@ class VaultAccess:
 
 class VaultManager(Protocol):
     async def create(self, session_id: UUID) -> VaultAccess:
-        """Start a sealed vault that is ready for `/ingest`."""
+        """Start a sealed vault that is ready for `/ingest`. The caller then adds the session."""
         ...
 
     async def destroy(self, session_id: UUID) -> None:
@@ -58,7 +58,17 @@ class SessionStore(Protocol):
     async def remove(self, session_id: UUID) -> None: ...
 
 
+class VaultConflictError(Exception):
+    """The vault answered `409`: the call does not fit the session's status."""
+
+
+class VaultUnavailableError(Exception):
+    """The vault could not be reached, or gave any other unexpected answer."""
+
+
 class VaultClient(Protocol):
+    """Every call raises VaultConflictError or VaultUnavailableError, and nothing else."""
+
     async def ingest(self, vault: VaultAccess, request: IngestRequest) -> None: ...
 
     async def release(self, vault: VaultAccess) -> ReleaseResponse: ...
@@ -79,6 +89,10 @@ class ReceiptStore(Protocol):
 class EmployeeLogin(Protocol):
     async def require(self, request: Request) -> str:
         """Return the employee ID, or raise an HTTPException that leads to the login page."""
+        ...
+
+    def employee_for_mcp_token(self, token: str) -> str | None:
+        """Return the same employee ID that `require` gives for that person."""
         ...
 
 

@@ -89,3 +89,11 @@ def test_demo_files_agree() -> None:
     for term in samples.company_terms():
         assert term.value in samples.read("contract.txt")
         assert term.value not in samples.read("masked.txt")
+
+
+def test_ticket_times_are_whole_seconds() -> None:
+    claims = FakeBroker().claims()
+    changed = claims.model_dump() | {"exp": claims.iat + timedelta(milliseconds=500)}
+
+    with pytest.raises(ValidationError):
+        TicketClaims.model_validate(changed)

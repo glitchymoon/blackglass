@@ -1,11 +1,13 @@
 """Rules every vault must follow. Add the real vault to `vault` so both stay in step.
 
-For the real vault, `approve` signs a ticket with `broker`, enters, and posts the review form.
+For the real vault, `approve` and `finish` sign a ticket with `broker`, enter, and post the form.
+Give it the same `clock` and a stand-in `ClueFinder`, so that no test waits or needs a model.
 """
 
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -20,10 +22,20 @@ TOKEN = "fake-broker-token"  # noqa: S105
 CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer"), ("GET", "/receipt")]
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
 @dataclass
 class VaultUnderTest:
     client: TestClient
+    clock: Clock
     approve: Callable[[str], None]
+    finish: Callable[[], None]
     broker: FakeBroker = field(default_factory=FakeBroker)
 
     def ingest(self, **changes: Any) -> int:
@@ -50,13 +62,15 @@ class VaultUnderTest:
         while self.release().status is SessionStatus.PREPARING:
             assert time.monotonic() < deadline, "the vault never became ready for review"
             time.sleep(0.01)
+        assert self.release().status is SessionStatus.IN_REVIEW
 
 
 @pytest.fixture(params=["fake"])
 def vault() -> Iterator[VaultUnderTest]:
-    fake = FakeVault(TOKEN)
+    clock = Clock()
+    fake = FakeVault(TOKEN, clock)
     with TestClient(fake.app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
-        yield VaultUnderTest(client, fake.approve)
+        yield VaultUnderTest(client, clock, fake.approve, fake.finish)
 
 
 @pytest.mark.parametrize(("method", "path"), CALLS)
@@ -119,10 +133,13 @@ def test_releases_exactly_what_the_employee_approved(vault: VaultUnderTest) -> N
     assert vault.release() == ReleaseResponse(status=SessionStatus.APPROVED, text=edited)
 
 
-def test_a_leak_blocks_approval(vault: VaultUnderTest) -> None:
+@pytest.mark.parametrize(
+    "leak", ["Signed by John Smith", "JOHN\r\nSMITH", "xsample-winter-lampx", "(acme  corp)"]
+)
+def test_a_leak_blocks_approval(vault: VaultUnderTest, leak: str) -> None:
     vault.start_review()
 
-    vault.approve(samples.read("approved.txt") + "Signed by John Smith")
+    vault.approve(samples.read("approved.txt") + leak)
 
     assert vault.release() == ReleaseResponse(status=SessionStatus.IN_REVIEW)
 
@@ -163,3 +180,38 @@ def test_receipt_counts_what_happened(vault: VaultUnderTest) -> None:
         ValueKind.PHONE: 1,
         ValueKind.SECRET: 1,
     }
+
+
+def test_a_name_inside_a_longer_word_is_not_a_leak(vault: VaultUnderTest) -> None:
+    vault.start_review()
+
+    vault.approve("Acme Corporate-style wording")
+
+    assert vault.release().status is SessionStatus.APPROVED
+
+
+def test_an_idle_vault_stops_releasing_on_time(vault: VaultUnderTest) -> None:
+    vault.start_review()
+    vault.approve(samples.read("approved.txt"))
+
+    vault.clock.now += timedelta(minutes=30)
+
+    assert vault.release() == ReleaseResponse(status=SessionStatus.EXPIRED)
+    assert vault.answer() == 409
+
+
+def test_an_expired_vault_takes_no_document(vault: VaultUnderTest) -> None:
+    vault.clock.now += timedelta(minutes=30)
+
+    assert vault.ingest() == 409
+
+
+def test_receipt_survives_closing(vault: VaultUnderTest) -> None:
+    vault.start_review()
+    vault.approve(samples.read("approved.txt"))
+    vault.answer()
+    before = vault.receipt()
+
+    vault.finish()
+
+    assert vault.receipt() == before.model_copy(update={"status": SessionStatus.CLOSED})

@@ -85,7 +85,7 @@ class AnswerRequest(WireModel):
 
 
 class Receipt(WireModel):
-    """What happened in a session, in counts only. It never holds document text."""
+    """What happened in a session. These fields are all that outlives the vault."""
 
     session_id: UUID = Field(description="Session this receipt is for.")
     employee_id: str = Field(min_length=1, description="Who the session belonged to.")

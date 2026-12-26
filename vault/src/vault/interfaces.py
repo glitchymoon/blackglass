@@ -1,18 +1,33 @@
 """Seams between the parts of the vault, so each part can be built and tested alone."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 
-from contracts import CompanyTerm, SessionStatus, ValueKind
+from contracts import CompanyTerm, IngestRequest, SessionStatus, ValueKind
+
+
+class Reason(StrEnum):
+    """Every reason the page can show. Fixed phrases, so none can carry document text."""
+
+    COMPANY_LIST = "On the company list"
+    SECRET = "Looks like a password or key"  # noqa: S105 - a label, not a credential
+    AMOUNT = "Looks like an amount of money"
+    EMAIL = "Looks like an email address"
+    PHONE = "Looks like a phone number"
+    HIDDEN_BEFORE = "Was hidden earlier in this document"
+    ONLY_ONE = "Says this is the only one of its kind"
+    UNUSUAL_DETAIL = "An unusual detail that could identify someone"
+    UNKNOWN_PLACEHOLDER = "The AI was never shown this placeholder"
+    CHANGED_PLACEHOLDER = "The AI changed how this placeholder is written"
 
 
 @dataclass(frozen=True)
 class HiddenValue:
     original: str = field(repr=False)
     kind: ValueKind
-    reason: str
-    """Why it was hidden, such as "On the company list". A fixed phrase, never document text."""
+    reason: Reason
 
 
 @dataclass(frozen=True)
@@ -28,12 +43,13 @@ class MaskedDocument:
 class Finding:
     """A span of the text on screen that needs the employee's attention.
 
-    `reason` is a fixed phrase, never document text.
+    Offsets count Python characters from 0, and `end` is not included. The page is highlighted
+    on the server, because JavaScript counts some characters differently.
     """
 
     start: int
     end: int
-    reason: str
+    reason: Reason
 
 
 @dataclass(frozen=True)
@@ -45,7 +61,7 @@ class Leak(Finding):
 class RestoredAnswer:
     text: str = field(repr=False)
     warnings: Sequence[Finding]
-    """Spans of `text` with a placeholder the AI changed or made up, such as `[Company 1]`."""
+    """Spans of `text` that look like a placeholder the AI was not shown. See docs/contract.md."""
 
 
 class Engine(Protocol):
@@ -86,11 +102,15 @@ class ClueFinder(Protocol):
 
 
 class TicketVerifier(Protocol):
-    """Built from one `IngestRequest`, so it knows the key, session and employee to expect."""
+    """Remembers used tickets, so a vault builds exactly one, when it accepts its document."""
 
     def accept(self, ticket: str) -> bool:
         """Return True the first time a valid ticket is shown. Never raises."""
         ...
+
+
+type TicketVerifierFactory = Callable[[IngestRequest], TicketVerifier]
+"""Raises ValueError if the key is not a PEM Ed25519 public key."""
 
 
 @dataclass(frozen=True)
@@ -101,7 +121,7 @@ class ReviewPage:
     hidden: Mapping[str, HiddenValue] = field(repr=False)
     """Lets the page show what each placeholder stands for, and why it was hidden."""
     clues: ClueReport
-    """Spans of the masked text. Not shown with an edited `text`, where they no longer line up."""
+    """Spans of `text`. The gate passes no findings with an edited text: they no longer line up."""
     leaks: Sequence[Leak]
     csrf: str = field(repr=False)
 
@@ -119,7 +139,7 @@ class AnswerPage:
 class PageRenderer(Protocol):
     """Returns complete HTML. Every value passed in is untrusted text and must be escaped."""
 
-    def waiting(self, status: SessionStatus) -> str:
+    def waiting(self, status: SessionStatus, csrf: str) -> str:
         """Page for `preparing` and `approved`, which reloads itself."""
         ...
 
@@ -128,18 +148,17 @@ class PageRenderer(Protocol):
     def answer(self, page: AnswerPage) -> str: ...
 
     def final(self, status: SessionStatus) -> str:
-        """Last page of a session. It must need no further request: the vault is about to go."""
+        """Last page of a session. The vault goes about ten seconds later."""
         ...
 
 
 @dataclass(frozen=True)
 class DrillResult:
     blocked: bool
-    detail: str
-    """What happened, for the employee. Holds nothing from the document."""
+    """True only if every attempt failed. A timeout counts as failed."""
 
 
 class IsolationDrill(Protocol):
     async def run(self) -> DrillResult:
-        """Really try to reach a fixed outside address, sending no session data."""
+        """Make the attempts listed in docs/contract.md, sending no session data."""
         ...

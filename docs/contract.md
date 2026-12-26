@@ -8,6 +8,10 @@ vault, and must run them against the real one too. A change here needs both owne
 Three MCP tools. Each employee connects with their own bearer token, and the broker takes the
 employee from that token, never from a tool argument.
 
+An employee ID is a short string such as `employee-1`. One broker setting lists each employee's
+ID, password hash and MCP token, so the browser login, the MCP connector, the file lookup and the
+vault all use the same ID. Part 4 owns that list.
+
 | Tool | Returns |
 | --- | --- |
 | `request_document(description, task)` | `session_id` and `approval_url` |
@@ -37,7 +41,8 @@ start without it. A missing or wrong token gets `401`.
 | `GET /receipt` | none | `200`, `Receipt` | the vault never took a document |
 
 A bad body gets `422`, as does a document that is not UTF-8 or a key that is not Ed25519. The
-vault then stays empty. Errors never repeat values or field names from the input.
+vault then stays empty. Errors never repeat values or field names from the input. Broken JSON
+may get `422` before the token is checked.
 
 ## Status
 
@@ -51,15 +56,20 @@ vault then stays empty. Errors never repeat values or field names from the input
 | `answered` | `closed` | the employee finishes |
 | any of the four above | `expired` | 30 minutes after the vault started |
 
+- The vault compares the clock with its deadline on every read and every change, so an idle or
+  sleeping vault still stops on time. It does not rely on a timer.
 - `preparing` covers a vault that has no document yet. Text is released only while `approved`.
 - `closed`, `rejected`, `expired` and `failed` are final. The vault drops the document, the map
   and the answer at once, and keeps only the counts for `GET /receipt`.
 - Slow work checks the status and the clock again before saving its result, in one step. Work that
   finishes after expiry is thrown away.
-- The broker calls `GET /release` on every open session every few seconds. Once the status is
-  final it saves the receipt, destroys the vault, then removes the session. If the receipt cannot
-  be read, it destroys the vault anyway. It also destroys any vault older than 35 minutes, any it has no session
-  for, and, since sessions are kept in memory, every vault it finds when it starts.
+- The broker calls `GET /release` on every open session every few seconds. Ten
+  seconds after it first sees a final status, so the last page can load, it saves the receipt,
+  destroys the vault, then removes the session. If the receipt cannot be read, it destroys the
+  vault anyway.
+- The broker also destroys any vault older than 35 minutes, and any older than 2 minutes that has
+  no session; a younger one may still be starting. Sessions are kept in memory, so when the broker
+  starts it destroys every vault it finds before it accepts requests.
 
 ## Browser to vault
 
@@ -78,7 +88,8 @@ browser history.
 | `POST /review/drill` | `csrf` | `200`, `DrillResult` as JSON. Allowed in any status that is not final |
 
 - **Ticket:** a JWT whose payload is `TicketClaims.model_dump(mode="json")`, signed with Ed25519.
-  The vault pins the algorithm and checks session, employee and expiry. It accepts each `jti` once,
+  One `TicketVerifier` lives as long as the vault.
+  It pins the algorithm and checks session, employee and expiry. It accepts each `jti` once,
   even if two copies arrive together. A bad ticket gets `403`.
 - **`/enter` needs only the ticket.** It comes from another site, so there is no cookie or CSRF
   token yet.
@@ -90,26 +101,40 @@ browser history.
   is followed.
 - `text` has CRLF line endings turned into LF before it is checked and released.
 - A wrong status gets `409`.
+- The broker's ticket page needs its own policy, the same as below but with `form-action` set to
+  that one vault's origin.
 
 The document, task, answer and findings are all untrusted. Pages show them as escaped plain text,
-never as HTML or Markdown. Every page is sent with
+never as HTML or Markdown. Every vault page is sent with
 `Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
 so scripts and styles are files served by the vault. Every response of the vault, and the
-broker's ticket page, has `Cache-Control: no-store`.
+broker's login, ticket and receipt pages, has `Cache-Control: no-store`.
+
+**The isolation drill** makes two attempts, each limited to 3 seconds: open a TCP connection to
+`1.1.1.1:443`, and fetch `https://example.com/`. The result is `blocked` only if both fail. The
+Fly.io checks use the same two.
 
 ## Receipt
 
+The receipt holds the session and employee IDs, status, approval time, drill result and counts,
+and nothing else leaves with it. Counts are 0 while `preparing`; hidden values and clues are final
+from `in_review` on. Before saving, the broker checks that both IDs match its own session, and
+throws the receipt away if they do not.
+
 The broker serves `GET /receipts/<session_id>` to the employee the receipt names, behind the same
 login. Anyone else gets the same `404` as for a receipt that does not exist. Receipts are kept in
-SQLite, so they outlive the session and a restart. When a session is gone but its receipt exists,
-`/sessions/<session_id>` redirects there with `303`.
+SQLite, so they outlive the session and a restart. When a session is gone, `/sessions/<session_id>`
+redirects there with `303`, but only for the employee the receipt names.
 
 ## Review aids
 
-- **Reasons:** each hidden value carries a fixed phrase saying why it was hidden.
-- **Clues:** the local model flags them, with fixed phrase rules if it fails or needs more than 45
-  seconds. The page says which of the two was used.
-- **Placeholder warnings:** the answer page marks placeholders the AI changed or made up.
+- **Reasons:** each hidden value and finding carries one `Reason`. Model output is mapped to one
+  of them, and spans that do not fit the text are dropped.
+- **Clues:** the local model flags them, with fixed phrase rules if it fails. The model gets 40
+  seconds, so that the whole check ends within 45. The page says which of the two was used.
+- **Placeholder warnings:** the answer page marks placeholders the AI was not shown: unknown ones,
+  such as `[COMPANY_9]`, and misspelled ones, such as `[Company 1]`. Anything that appears in the
+  approved text gets no warning. A valid placeholder used in the wrong place cannot be detected.
 - **Side by side:** the answer page shows the original, the approved text and the finished answer.
 
 All of these stay inside the vault. Only the counts in the receipt leave it.
@@ -122,15 +147,19 @@ All of these stay inside the vault. Only the counts in the receipt leave it.
   skipping any placeholder already written in the document, which stays ordinary text.
 - Secrets become `[SECRET_N]` and are never restored. Where matches overlap, a secret wins over
   anything else; otherwise the longer match wins.
-- Names, terms and the leak check ignore upper and lower case, treat any run of whitespace as one
-  space, and do not match inside a longer word.
+- Company terms and hidden values other than secrets ignore upper and lower case, treat any run of
+  whitespace as one space, and do not match inside a longer word. This holds for masking and for
+  the leak check.
+- A hidden secret counts as a leak wherever it appears, even inside a longer word.
+- The secret rules skip placeholders, so `password: [SECRET_1]` is not a leak.
 - Only placeholders the AI was shown in the approved text are restored.
 
 ## Who owns which files
 
 One part, one branch, one pull request. Parts meet only through `contracts/` and each app's
 `interfaces.py`, which change only by agreement. The person merging owns `app.py` in both apps.
-Each part keeps its settings in its own class, and its tests in `tests/<app>/<part>/`.
+The vault's gate takes the other
+parts, and a clock, as arguments. Each part keeps its settings in its own class, and its tests in `tests/<app>/<part>/`.
 
 | Part | Files | Provides |
 | --- | --- | --- |
@@ -138,7 +167,7 @@ Each part keeps its settings in its own class, and its tests in `tests/<app>/<pa
 | 2 Vault API and gate | `vault/src/vault/session/` | Every vault route, state, expiry, cookies and headers |
 | 3 Pages | `vault/src/vault/pages/` | `PageRenderer`, and the script and style files. No routes or state |
 | 4 Login and tickets | `broker/src/broker/login/`, `vault/src/vault/tickets/` | `/sessions/<id>`, `EmployeeLogin`, `TicketSigner`, `TicketVerifier` |
-| 5 MCP connector | `broker/src/broker/mcp/` | The three tools and their login, `SessionStore`, `VaultClient` |
+| 5 MCP connector | `broker/src/broker/mcp/` | The three tools, `SessionStore`, `VaultClient` |
 | 6 Vault lifecycle | `broker/src/broker/vaults/` | `VaultManager`, and the watcher that destroys vaults |
 | 7 Box | `broker/src/broker/box/` | `DocumentSource` |
 | 8 Clue check | `vault/src/vault/clues/` | `ClueFinder`; talks to the model on loopback only |

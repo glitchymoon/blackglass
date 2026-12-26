@@ -27,6 +27,8 @@ class TicketClaims(WireModel):
 
     @model_validator(mode="after")
     def _limit_lifetime(self) -> Self:
+        if self.iat.microsecond or self.exp.microsecond:
+            raise ValueError("ticket times must be whole seconds")
         if not timedelta(0) < self.exp - self.iat <= TICKET_LIFETIME:
             raise ValueError("ticket lifetime is out of range")
         return self
