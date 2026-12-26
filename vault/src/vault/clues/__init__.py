@@ -12,7 +12,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from contracts import PLACEHOLDER_PATTERN
-from vault.clues.model import ask_model
+from vault.clues.model import ask_model, without_markers
 from vault.clues.rules import find_by_rules
 from vault.interfaces import ClueReport, Finding, Reason
 
@@ -52,23 +52,29 @@ class LocalClueFinder:
             _add(findings, finding)
         complete = True
         try:
-            async with asyncio.timeout(self._settings.time_limit):
-                for offset, piece in _split(masked_text):
+            async with asyncio.timeout(self._settings.time_limit) as limit:
+                for start, end in _split(masked_text):
+                    piece = masked_text[start:end]
                     try:
                         quotes = await ask_model(self._settings.port, self._settings.model, piece)
                     except Exception:
                         # One bad answer should not cost the later pieces their check.
                         complete = False
                         continue
-                    for finding in _locate(offset, piece, quotes):
+                    for finding in _locate(masked_text, start, end, quotes):
                         _add(findings, finding)
+                    if (deadline := limit.when()) and asyncio.get_running_loop().time() > deadline:
+                        raise TimeoutError
         except TimeoutError:
             complete = False
         return ClueReport(sorted(findings, key=lambda finding: finding.start), used_model=complete)
 
 
-def _split(text: str) -> Iterator[tuple[int, str]]:
-    """Cut at a line break or a space where there is one, and give each piece its offset."""
+def _split(text: str) -> Iterator[tuple[int, int]]:
+    """Cut at a line break or a space where there is one.
+
+    Pieces overlap by the longest quote, so that no clue is cut in two.
+    """
     start = 0
     while start < len(text):
         end = start + _PIECE_CHARS
@@ -79,26 +85,30 @@ def _split(text: str) -> Iterator[tuple[int, str]]:
                 cut = text.rfind(" ", earliest, end)
             if cut >= 0:
                 end = cut + 1
-        yield start, text[start:end]
-        start = end
+        yield start, min(end, len(text))
+        if end >= len(text):
+            return
+        start = end - _MAX_QUOTE_CHARS
 
 
-def _locate(offset: int, piece: str, quotes: list[tuple[str, Reason]]) -> Iterator[Finding]:
-    """Every place a quote really occurs. Line breaks may differ, nothing else."""
+def _locate(text: str, start: int, end: int, quotes: list[tuple[str, Reason]]) -> Iterator[Finding]:
+    """Every place in this piece where a quote really occurs. Only line breaks may differ."""
+    piece = without_markers(text[start:end])
     bare = PLACEHOLDER_PATTERN.sub(lambda match: " " * len(match[0]), piece)
     for quote, reason in quotes:
-        words = quote.split()
+        words = without_markers(quote).split()
         if not words or len(quote) > _MAX_QUOTE_CHARS:
             continue
-        pattern = r"\s+".join(map(re.escape, words))
-        # Whole words only, so that a short quote does not light up the inside of longer ones.
-        if re.match(r"\w", words[0]):
-            pattern = rf"(?<!\w){pattern}"
-        if re.search(r"\w\Z", words[-1]):
-            pattern = rf"{pattern}(?!\w)"
-        for match in re.finditer(pattern, piece):
-            if any(character.isalnum() for character in bare[match.start() : match.end()]):
-                yield Finding(offset + match.start(), offset + match.end(), reason)
+        for match in re.finditer(r"\s+".join(map(re.escape, words)), piece):
+            found = Finding(start + match.start(), start + match.end(), reason)
+            if _whole_words(text, found) and re.search(r"\w", bare[slice(*match.span())]):
+                yield found
+
+
+def _whole_words(text: str, found: Finding) -> bool:
+    """Whether no word is cut, so that a short quote does not mark the inside of longer ones."""
+    edges = (edge for edge in (found.start, found.end) if edge)
+    return not any(re.match(r"\w\w", text[edge - 1 : edge + 1]) for edge in edges)
 
 
 def _add(findings: list[Finding], new: Finding) -> None:

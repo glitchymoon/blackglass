@@ -6,11 +6,14 @@ not read, and cancelling the call closes the connection, which stops the model.
 
 import asyncio
 import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from vault.interfaces import Reason
+
+__all__ = ["ModelError", "ask_model", "without_markers"]
 
 _HOST = "127.0.0.1"
 # Far more than a full answer needs.
@@ -50,22 +53,47 @@ class _Clue(BaseModel):
 
 
 class _Answer(BaseModel):
-    # Asked of the model, so that its answer stays short and quick.
-    clues: list[_Clue] = Field(json_schema_extra={"maxItems": 10})
+    clues: list[_Clue] = Field(max_length=10)
+
+
+class _Message(BaseModel):
+    content: str
+
+
+class _Choice(BaseModel):
+    message: _Message
+    # Anything else, such as "length", means that the answer was cut off.
+    finish_reason: Literal["stop"]
+
+
+class _Response(BaseModel):
+    choices: list[_Choice] = Field(min_length=1)
+
+
+class ModelError(Exception):
+    """The model gave no usable answer. The message never says what it answered."""
+
+
+def without_markers(text: str) -> str:
+    """Disarm chat markers such as "<|im_start|>" and "</think>", keeping every offset.
+
+    The server reads them wherever they stand, so a document could open a turn of its own.
+    """
+    return text.replace("<", "\u2039")
 
 
 async def ask_model(port: int, model: str, text: str) -> list[tuple[str, Reason]]:
     """Return the quotes the model picked, which may not occur in `text` at all.
 
-    Raises if the server cannot be reached or its answer is not what was asked for.
+    Raises:
+        ModelError: if there was no complete answer of the kind that was asked for.
+        OSError: if the server cannot be reached.
     """
     request = {
         "model": model,
         "messages": [
             {"role": "system", "content": _INSTRUCTIONS},
-            # The server reads chat markers such as "<|im_start|>" wherever they stand, so a
-            # document could open a turn of its own. Quotes are still looked up in `text`.
-            {"role": "user", "content": text.replace("<|", "<¦")},
+            {"role": "user", "content": without_markers(text)},
             {"role": "user", "content": _REMINDER},
         ],
         "temperature": 0,
@@ -79,9 +107,19 @@ async def ask_model(port: int, model: str, text: str) -> list[tuple[str, Reason]
             "json_schema": {"name": "clues", "strict": True, "schema": _Answer.model_json_schema()},
         },
     }
-    response = json.loads(await _post(port, json.dumps(request).encode()))
-    answer = _Answer.model_validate_json(response["choices"][0]["message"]["content"])
-    return [(clue.quote, clue.reason) for clue in answer.clues]
+    answer = _read(await _post(port, json.dumps(request).encode()))
+    if answer is None:
+        # Raised out here, so that no parser error with document text is attached to it.
+        raise ModelError("the model's answer is not usable")
+    return list(dict.fromkeys((clue.quote, clue.reason) for clue in answer.clues))
+
+
+def _read(content: bytes) -> _Answer | None:
+    try:
+        response = _Response.model_validate_json(content)
+        return _Answer.model_validate_json(response.choices[0].message.content)
+    except ValueError:
+        return None
 
 
 async def _post(port: int, body: bytes) -> bytes:
@@ -100,10 +138,14 @@ async def _post(port: int, body: bytes) -> bytes:
         while chunk := await reader.read(65_536):
             response += chunk
             if len(response) > _MAX_RESPONSE_BYTES:
-                raise ValueError("the model's answer is too large")
+                raise ModelError("the model's answer is too large")
     finally:
         writer.transport.abort()
-    headers, _, content = bytes(response).partition(b"\r\n\r\n")
-    if headers.split()[1:2] != [b"200"]:
-        raise ValueError("the model server did not answer 200")
+    head, _, content = bytes(response).partition(b"\r\n\r\n")
+    if not re.match(rb"HTTP/1\.[01] 200(?: |\r\n|\Z)", head):
+        raise ModelError("the model server did not answer 200")
+    # A server may leave the length out and just close, but if it is there it must be right.
+    for length in re.findall(rb"(?im)^content-length:[ \t]*(.*?)[ \t]*\r?$", head):
+        if length != str(len(content)).encode():
+            raise ModelError("the model server's answer was cut off")
     return content

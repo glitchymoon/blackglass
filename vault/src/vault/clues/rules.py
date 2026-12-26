@@ -10,7 +10,8 @@ from vault.interfaces import Finding, Reason
 
 _WORD = r"[\w&'\u2019-]{1,30}"
 # Capitalised, so that "in full" or "in advance" is not read as a place.
-_NAME = r"[A-Z][\w'\u2019-]{0,30}"
+_CAPITAL = "A-Z" + "".join(chr(n) for n in range(0xC0, 0x250) if chr(n).isupper())
+_NAME = rf"[{_CAPITAL}][\w'\u2019-]{{0,30}}"
 _RANK = (
     r"(?:(?:second|third|fourth|fifth)[ -])?"
     r"(?:only|sole|first|last|largest|biggest|smallest|oldest|newest|tallest|longest|busiest"
@@ -36,7 +37,7 @@ _PATTERNS = (
 
 # Ordinary contract wording: "the only remedy", "the first day of March".
 _ORDINARY_THING = re.compile(
-    r"(?:amendment|anniversary|breach|business|change|charge|clause|copy|cost|date|day|delivery"
+    r"(?:amendment|anniversary|breach|change|charge|clause|copy|cost|date|day|delivery"
     r"|discretion|draft|event|exception|expense|fee|instalment|installment|instance|invoice"
     r"|liability|meeting|month|notice|obligation|occasion|option|paragraph|part|party|payment"
     r"|period|purpose|quarter|reason|recourse|remedies|remedy|renewal|request|right|schedule"

@@ -27,6 +27,8 @@ def test_demo_contract_has_exactly_the_leeds_clue() -> None:
     [
         ("It is the sole distributor of tidal pumps in Norway.", None),
         ("It is the largest employer in Fenwick.", None),
+        ("We are the only small business in Leeds.", None),
+        ("The only bakery in Łódź is ours.", None),
         ("It is the oldest bakery in the county.", None),
         ("It was the first school of glass art in the North Riding.", None),
         ("It is the second-largest dairy in Devon.", None),
@@ -56,6 +58,7 @@ def test_claims_that_single_someone_out_are_flagged(sentence: str, clue: str | N
         "This is the sole remedy available in Contract claims.",
         "The first payment is due in Leeds on signature.",
         "Invoices are sent on the first day of March.",
+        "Fees are due on the first business day in April.",
         "The first anniversary of the Effective Date applies.",
         "The only obligation of [COMPANY_2] in England is to deliver.",
         "Changes take effect on the first Monday in April.",
