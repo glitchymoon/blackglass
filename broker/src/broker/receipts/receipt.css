@@ -1,0 +1,144 @@
+:root {
+  color-scheme: light dark;
+  --page: #f4f4f2;
+  --card: #ffffff;
+  --ink: #17181a;
+  --muted: #5b5f66;
+  --line: #dedfe2;
+  --band: #eceef1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #101113;
+    --card: #191b1e;
+    --ink: #eceded;
+    --muted: #a2a7af;
+    --line: #2e3136;
+    --band: #23262b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  /* Larger on a big screen, so the page still reads well from a distance. */
+  font-size: clamp(100%, 0.75rem + 0.4vw, 125%);
+}
+
+body {
+  margin: 0;
+  padding: 1rem;
+  background: var(--page);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+main {
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+h1 {
+  margin: 0.25rem 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0.5rem 0;
+}
+
+.product,
+.note,
+dt,
+footer {
+  color: var(--muted);
+}
+
+.product {
+  margin: 0;
+  font-weight: 600;
+}
+
+.release {
+  margin: 1.25rem 0;
+  padding: 0.875rem 1rem;
+  background: var(--band);
+  border-radius: 0.5rem;
+}
+
+.release strong {
+  display: block;
+}
+
+dl {
+  margin: 1.5rem 0;
+}
+
+dl div {
+  padding: 0.875rem 0;
+  border-top: 1px solid var(--line);
+}
+
+dt {
+  font-size: 0.875rem;
+}
+
+dd {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.id {
+  font-family: ui-monospace, monospace;
+  font-size: 0.875rem;
+}
+
+footer {
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+/* Two columns on a wide screen, so that a whole receipt fits at 1080p. */
+@media (min-width: 60rem) {
+  main {
+    max-width: 48rem;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 2rem;
+  }
+
+  .hidden-values {
+    grid-row: span 2;
+  }
+}
