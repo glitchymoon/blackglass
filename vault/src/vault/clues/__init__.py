@@ -5,6 +5,7 @@ Nothing here logs, because every value in reach comes from the document.
 
 import asyncio
 import re
+from bisect import bisect_right
 from collections.abc import Iterator
 from itertools import islice
 
@@ -53,15 +54,16 @@ class LocalClueFinder:
         complete = True
         try:
             async with asyncio.timeout(self._settings.time_limit) as limit:
-                for start, end in _split(masked_text):
-                    piece = masked_text[start:end]
+                text = _Collapsed(masked_text)
+                for start, end in _split(text.text):
+                    piece = text.text[start:end]
                     try:
                         quotes = await ask_model(self._settings.port, self._settings.model, piece)
                     except Exception:
                         # One bad answer should not cost the later pieces their check.
                         complete = False
                         continue
-                    for finding in _locate(masked_text, start, end, quotes):
+                    for finding in text.locate(start, end, quotes):
                         _add(findings, finding)
                     if (deadline := limit.when()) and asyncio.get_running_loop().time() > deadline:
                         raise TimeoutError
@@ -91,24 +93,49 @@ def _split(text: str) -> Iterator[tuple[int, int]]:
         start = end - _MAX_QUOTE_CHARS
 
 
-def _locate(text: str, start: int, end: int, quotes: list[tuple[str, Reason]]) -> Iterator[Finding]:
-    """Every place in this piece where a quote really occurs. Only line breaks may differ."""
-    piece = without_markers(text[start:end])
-    bare = PLACEHOLDER_PATTERN.sub(lambda match: " " * len(match[0]), piece)
-    for quote, reason in quotes:
-        words = without_markers(quote).split()
-        if not words or len(quote) > _MAX_QUOTE_CHARS:
-            continue
-        for match in re.finditer(r"\s+".join(map(re.escape, words)), piece):
-            found = Finding(start + match.start(), start + match.end(), reason)
-            if _whole_words(text, found) and re.search(r"\w", bare[slice(*match.span())]):
-                yield found
+class _Collapsed:
+    """The document with every run of white space as one character.
 
+    Otherwise a long run could keep the two halves of a clue out of any one piece.
+    """
 
-def _whole_words(text: str, found: Finding) -> bool:
-    """Whether no word is cut, so that a short quote does not mark the inside of longer ones."""
-    edges = (edge for edge in (found.start, found.end) if edge)
-    return not any(re.match(r"\w\w", text[edge - 1 : edge + 1]) for edge in edges)
+    def __init__(self, original: str) -> None:
+        kept: list[str] = []
+        # Where each stretch after a shortened run starts, here and in the original.
+        self._starts, self._origins = [0], [0]
+        length = done = 0
+        for run in re.finditer(r"\s{2,}", original):
+            kept += [original[done : run.start()], "\n" if "\n" in run[0] else " "]
+            length += run.start() - done + 1
+            done = run.end()
+            self._starts.append(length)
+            self._origins.append(done)
+        self.text = "".join([*kept, original[done:]])
+        self._plain = without_markers(self.text)
+        self._bare = PLACEHOLDER_PATTERN.sub(lambda match: " " * len(match[0]), self.text)
+
+    def locate(self, start: int, end: int, quotes: list[tuple[str, Reason]]) -> Iterator[Finding]:
+        """Every place in this piece where a quote really occurs. Only white space may differ."""
+        for quote, reason in quotes:
+            words = without_markers(quote).split()
+            if not words or len(quote) > _MAX_QUOTE_CHARS:
+                continue
+            pattern = re.compile(r"\s".join(map(re.escape, words)))
+            for match in pattern.finditer(self._plain, start, end):
+                if self._whole_words(*match.span()) and re.search(
+                    r"\w", self._bare[match.start() : match.end()]
+                ):
+                    yield Finding(
+                        self._origin(match.start()), self._origin(match.end() - 1) + 1, reason
+                    )
+
+    def _whole_words(self, *edges: int) -> bool:
+        """Whether no word is cut, so that a short quote does not mark the inside of longer ones."""
+        return not any(re.match(r"\w\w", self.text[edge - 1 : edge + 1]) for edge in edges if edge)
+
+    def _origin(self, position: int) -> int:
+        stretch = bisect_right(self._starts, position) - 1
+        return self._origins[stretch] + position - self._starts[stretch]
 
 
 def _add(findings: list[Finding], new: Finding) -> None:

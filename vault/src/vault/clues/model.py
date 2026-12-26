@@ -142,10 +142,16 @@ async def _post(port: int, body: bytes) -> bytes:
     finally:
         writer.transport.abort()
     head, _, content = bytes(response).partition(b"\r\n\r\n")
-    if not re.match(rb"HTTP/1\.[01] 200(?: |\r\n|\Z)", head):
+    status, *headers = head.split(b"\r\n")
+    if not re.fullmatch(rb"HTTP/1\.[01] 200(?: .*)?", status):
         raise ModelError("the model server did not answer 200")
-    # A server may leave the length out and just close, but if it is there it must be right.
-    for length in re.findall(rb"(?im)^content-length:[ \t]*(.*?)[ \t]*\r?$", head):
-        if length != str(len(content)).encode():
+    for header in headers:
+        name, colon, value = header.partition(b":")
+        if not colon or not re.fullmatch(rb"[\w!#$%&'*+.^`|~-]+", name):
+            raise ModelError("the model server's answer is not HTTP")
+        # HTTP/1.0 has no chunks. A server may also leave the length out and just close.
+        if name.lower() == b"transfer-encoding":
+            raise ModelError("the model server's answer is in chunks")
+        if name.lower() == b"content-length" and value.strip() != str(len(content)).encode():
             raise ModelError("the model server's answer was cut off")
     return content

@@ -29,6 +29,7 @@ def test_demo_contract_has_exactly_the_leeds_clue() -> None:
         ("It is the largest employer in Fenwick.", None),
         ("We are the only small business in Leeds.", None),
         ("The only bakery in Łódź is ours.", None),
+        ("The only bakery in Αθήνα is ours.", None),
         ("It is the oldest bakery in the county.", None),
         ("It was the first school of glass art in the North Riding.", None),
         ("It is the second-largest dairy in Devon.", None),

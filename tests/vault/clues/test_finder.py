@@ -234,6 +234,8 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
         says(envelope('{"clues": []}', "length")),
         says(envelope('{"clues": []}', None)),
         sends(b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n" + clues("Golden Kettle")),
+        sends(b"HTTP/1.1 200 OK\r\nContent-Length 9999\r\n\r\n" + clues("Golden Kettle")),
+        sends(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + clues("Golden Kettle")),
         sends(b"NOTHTTP 200 OK\r\n\r\n" + clues("Golden Kettle")),
     ],
     ids=[
@@ -254,6 +256,8 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
         "answer cut off",
         "no word on why it stopped",
         "reply cut off",
+        "broken header",
+        "chunks",
         "not HTTP",
     ],
 )
@@ -417,12 +421,22 @@ def test_text_without_breaks_is_still_cut_whole(text: str) -> None:
     assert all(a[-150:] == b[:150] for a, b in pairwise(pieces))
 
 
-def test_a_clue_where_two_pieces_meet_is_found_once() -> None:
-    text = " " * 1985 + "won the Golden\nKettle award." + " and" * 500
+@pytest.mark.parametrize("gap", ["\n", " " * 150 + "\n", " " * 5_000])
+@pytest.mark.parametrize("before", [1840, 1985, 1995])
+def test_a_clue_where_two_pieces_meet_is_found_once(before: int, gap: str) -> None:
+    clue = f"Golden{gap}Kettle"
+    text = "." * before + f"  {clue}\n\naward." + "." * 500
 
     report = check(text, answers("Golden Kettle"))
 
-    assert quoted(text, report) == ["Golden\nKettle"]
+    assert quoted(text, report) == [clue]
+    assert report.used_model
+
+
+def test_half_a_placeholder_at_a_seam_is_still_a_placeholder() -> None:
+    text = "x" * 1849 + "[COMPANY_1]" + "." * 300
+
+    assert check(text, answers("COMPANY_1", "COMPANY_1]")).findings == []
 
 
 def test_a_piece_that_starts_inside_a_word_does_not_make_it_two() -> None:
@@ -553,7 +567,7 @@ def test_an_answer_handled_after_the_time_limit_does_not_count(
         time.sleep(0.4)
         return []
 
-    monkeypatch.setattr("vault.clues._locate", slow)
+    monkeypatch.setattr("vault.clues._Collapsed.locate", slow)
 
     assert not check(PLAIN, answers("Golden Kettle"), time_limit=0.3).used_model
 

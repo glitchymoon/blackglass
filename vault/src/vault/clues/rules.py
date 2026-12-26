@@ -10,7 +10,7 @@ from vault.interfaces import Finding, Reason
 
 _WORD = r"[\w&'\u2019-]{1,30}"
 # Capitalised, so that "in full" or "in advance" is not read as a place.
-_CAPITAL = "A-Z" + "".join(chr(n) for n in range(0xC0, 0x250) if chr(n).isupper())
+_CAPITAL = "A-Z" + "".join(chr(n) for n in range(0xC0, 0x530) if chr(n).isupper())
 _NAME = rf"[{_CAPITAL}][\w'\u2019-]{{0,30}}"
 _RANK = (
     r"(?:(?:second|third|fourth|fifth)[ -])?"
