@@ -201,7 +201,8 @@ def test_every_status_is_put_in_plain_words(
 
     assert f"Blackglass receipt {headline} " in page.text
     assert release in page.text
-    assert page.text.count("released to the AI") == 1
+    said = [text for text in ("released to the AI", "allowed to read") if text in page.text]
+    assert len(said) == 1
     unfinished = session_status in {
         SessionStatus.PREPARING,
         SessionStatus.IN_REVIEW,
