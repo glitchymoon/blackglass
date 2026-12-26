@@ -42,7 +42,9 @@ start without it. A missing or wrong token gets `401`.
 
 A bad body gets `422`, as does a document that is not UTF-8 or a key that is not Ed25519. The
 vault then stays empty. Errors never repeat values or field names from the input. Broken JSON
-may get `422` before the token is checked.
+may get `422` before the token is checked. For `/ingest`, a body that does not match
+`IngestRequest` gets `422` first, then a vault in the wrong state gets `409`, and only then are the
+text and key checked.
 
 ## Status
 
@@ -67,8 +69,9 @@ may get `422` before the token is checked.
   seconds after it first sees a final status, so the last page can load, it saves the receipt,
   destroys the vault, then removes the session. If the receipt cannot be read, it destroys the
   vault anyway.
-- The broker also destroys any vault older than 35 minutes, and any older than 2 minutes that has
-  no session; a younger one may still be starting. Sessions are kept in memory, so when the broker
+- The broker also destroys any vault older than 35 minutes, and any that has no session and is
+  not being created. `VaultManager` notes a session ID before it starts creating the vault, and
+  keeps the note until the session is stored or creation fails. Sessions are kept in memory, so when the broker
   starts it destroys every vault it finds before it accepts requests.
 
 ## Browser to vault

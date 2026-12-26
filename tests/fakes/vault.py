@@ -30,6 +30,13 @@ from vault.errors import register_error_handlers
 
 MASKED = samples.read("masked.txt")
 SAMPLE_SECRET = "sample-winter-lamp"  # noqa: S105 - made up
+SAMPLE_VALUES = (
+    "$2,000,000",
+    "$1,000,000",
+    "$50,000",
+    "john.smith@acme.example",
+    "+44 113 496 0123",
+)
 LIFETIME = timedelta(minutes=30)
 FINAL = {
     SessionStatus.CLOSED,
@@ -84,7 +91,7 @@ class FakeVault:
         """Do what the employee does on the review page. A leak leaves the session in review."""
         assert self.ingested
         assert self.status is SessionStatus.IN_REVIEW
-        names = [term.value for term in self.ingested.company_terms]
+        names = [*SAMPLE_VALUES, *(term.value for term in self.ingested.company_terms)]
         if SAMPLE_SECRET in text or any(contains_name(text, name) for name in names):
             self._approvals_blocked += 1
             return

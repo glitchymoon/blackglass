@@ -103,6 +103,15 @@ def test_unusable_documents_leave_the_vault_empty(
     assert vault.ingest() == 202
 
 
+@pytest.mark.parametrize(("document", "expected"), [("not base64!", 422), ("/w==", 409)])
+def test_a_full_vault_checks_shape_then_state_then_content(
+    vault: VaultUnderTest, document: str, expected: int
+) -> None:
+    vault.ingest()
+
+    assert vault.ingest(document=document) == expected
+
+
 def test_rejected_input_is_not_repeated(vault: VaultUnderTest) -> None:
     response = vault.client.post("/ingest", json={"fake-field": "fake-text"})
 
@@ -134,7 +143,16 @@ def test_releases_exactly_what_the_employee_approved(vault: VaultUnderTest) -> N
 
 
 @pytest.mark.parametrize(
-    "leak", ["Signed by John Smith", "JOHN\r\nSMITH", "xsample-winter-lampx", "(acme  corp)"]
+    "leak",
+    [
+        "Signed by John Smith",
+        "JOHN\r\nSMITH",
+        "(acme  corp)",
+        "xsample-winter-lampx",
+        "Contact John.Smith@acme.example.",
+        "Call +44 113 496 0123.",
+        "The fee is $50,000.",
+    ],
 )
 def test_a_leak_blocks_approval(vault: VaultUnderTest, leak: str) -> None:
     vault.start_review()
