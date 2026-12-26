@@ -9,6 +9,7 @@ from unicodedata import category, normalize
 
 from contracts import ValueKind
 from vault.engine._matches import Match, whole_word
+from vault.engine._normalization import normalize_visible
 from vault.interfaces import Reason
 
 _SPACE = re.compile(r"\s+")
@@ -19,6 +20,7 @@ def _fold(text: str) -> str:
 
 
 def value_key(value: str, kind: ValueKind) -> str:
+    value = normalize_visible(value)
     return value if kind == ValueKind.SECRET else _fold(" ".join(value.split()))
 
 
@@ -86,6 +88,9 @@ class Literals:
             literals.setdefault(key, {}).setdefault(kind, reason)
 
     def find(self, text: str) -> Iterator[Match]:
+        if not (self._exact or self._folded):
+            return
+        text = normalize_visible(text)
         for start, end, labels in _occurrences(text, self._exact):
             for kind, reason in labels.items():
                 yield Match(start, end, kind, reason)

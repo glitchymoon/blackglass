@@ -1,13 +1,14 @@
 import re
-from collections import Counter
 from collections.abc import Sequence
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
-from vault.engine._literals import Literals, value_key
-from vault.engine._matches import Placeholders, select
+from vault.engine._literals import Literals
+from vault.engine._mask import cover_leaks, cover_remainder, render
+from vault.engine._matches import Match, Placeholders, select
+from vault.engine._normalization import VisibleText
 from vault.engine._patterns import personal_data, secrets
-from vault.interfaces import Finding, HiddenValue, Leak, MaskedDocument, Reason, RestoredAnswer
+from vault.interfaces import Finding, Leak, MaskedDocument, Reason, RestoredAnswer
 
 _PLACEHOLDER_LIKE = re.compile(
     rf"\[\s*+(?i:{'|'.join(ValueKind)})(?:\s*+[_\u2010\u2011\u2012\u2013\u2014-]\s*+|\s++)[0-9]++\s*+\]"
@@ -16,39 +17,39 @@ _PLACEHOLDER_LIKE = re.compile(
 
 class MaskingEngine:
     def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
-        placeholders = Placeholders(text)
+        visible = VisibleText(text)
+        placeholders = Placeholders(visible.text)
         literals = Literals()
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         # A password detected at its label is also sensitive at unlabelled occurrences.
-        secret_matches = list(select(text, placeholders, secrets(text)))
+        secret_matches = list(select(visible.text, placeholders, secrets(visible.text)))
         for match in secret_matches:
-            literals.add(text[match.start : match.end], ValueKind.SECRET, match.reason)
-        matches = select(
-            text, placeholders, chain(secret_matches, literals.find(text), personal_data(text))
+            literals.add(visible.text[match.start : match.end], ValueKind.SECRET, match.reason)
+        detected = select(
+            visible.text,
+            placeholders,
+            chain(secret_matches, literals.find(visible.text), personal_data(visible.text)),
         )
+        matches = [
+            Match(*visible.original_span(match.start, match.end), match.kind, match.reason)
+            for match in detected
+        ]
+        if not matches:
+            return MaskedDocument(text, {})
 
-        numbers: Counter[ValueKind] = Counter()
-        names: dict[tuple[ValueKind, str], str] = {}
-        hidden: dict[str, HiddenValue] = {}
-        chunks: list[str] = []
-        offset = 0
-        for match in matches:
-            original = text[match.start : match.end]
-            key = (match.kind, value_key(original, match.kind))
-            name = names.get(key)
-            if name is None:
-                while True:
-                    numbers[match.kind] += 1
-                    name = f"[{match.kind}_{numbers[match.kind]}]"
-                    if name not in placeholders.names:
-                        break
-                names[key] = name
-                hidden[name] = HiddenValue(original, match.kind, match.reason)
-            chunks.extend((text[offset : match.start], name))
-            offset = match.end
-        chunks.append(text[offset:])
-        return MaskedDocument("".join(chunks), hidden)
+        # Replacing a span can expose a new word boundary in adjacent plaintext.
+        for _ in range(4):
+            masked, spans = render(text, matches, placeholders.names)
+            leaks = self.find_leaks(masked.text, masked, terms)
+            if not leaks:
+                return masked
+            matches = cover_leaks(spans, leaks)
+
+        # Bound rescans even if replacements keep exposing new sensitive spans.
+        reserved = [visible.original_span(start, end) for start, end in placeholders.spans()]
+        masked, _ = render(text, cover_remainder(text, matches, reserved), placeholders.names)
+        return masked
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]
@@ -58,10 +59,13 @@ class MaskingEngine:
             literals.add(value.original, value.kind, Reason.HIDDEN_BEFORE)
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
-        matches = chain(literals.find(text), secrets(text), personal_data(text))
+        visible = VisibleText(text)
+        matches = chain(
+            literals.find(visible.text), secrets(visible.text), personal_data(visible.text)
+        )
         return [
-            Leak(match.start, match.end, match.reason, match.kind)
-            for match in select(text, Placeholders(text), matches)
+            Leak(*visible.original_span(match.start, match.end), match.reason, match.kind)
+            for match in select(visible.text, Placeholders(visible.text), matches)
         ]
 
     def restore(self, answer: str, masked: MaskedDocument, approved_text: str) -> RestoredAnswer:

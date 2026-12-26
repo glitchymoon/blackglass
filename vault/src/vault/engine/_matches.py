@@ -30,13 +30,19 @@ class Placeholders:
         self._ends: list[int] = []
         for found in PLACEHOLDER_PATTERN.finditer(text):
             self.names.add(found[0])
-            self._starts.append(found.start())
-            self._ends.append(found.end())
+            if self._ends and self._ends[-1] == found.start():
+                self._ends[-1] = found.end()
+            else:
+                self._starts.append(found.start())
+                self._ends.append(found.end())
 
     def inside(self, match: Match) -> bool:
         # A real value can contain brackets or even a literal placeholder.
         index = bisect_right(self._starts, match.start) - 1
         return index >= 0 and match.end <= self._ends[index]
+
+    def spans(self) -> Iterator[tuple[int, int]]:
+        return zip(self._starts, self._ends, strict=True)
 
 
 def select(text: str, placeholders: Placeholders, matches: Iterable[Match]) -> Iterator[Match]:

@@ -1,9 +1,10 @@
+from hashlib import sha256
 from time import perf_counter
 
 import pytest
 from tests.fakes import samples
 
-from contracts import CompanyTerm, ValueKind
+from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
 from vault.engine import MaskingEngine
 from vault.interfaces import Engine, Finding, HiddenValue, Leak, MaskedDocument, Reason
 
@@ -57,6 +58,11 @@ def test_planted_values_are_blocked_at_approval(placeholder: str, variant: str |
         ("₹1,23,456.78", ValueKind.AMOUNT),
         ("\u2212USD\u00a0.50", ValueKind.AMOUNT),
         ("€2.4 million", ValueKind.AMOUNT),
+        ("2 million dollars", ValueKind.AMOUNT),
+        ("50 thousand pounds", ValueKind.AMOUNT),
+        ("16 rupees", ValueKind.AMOUNT),
+        ("Rs. 5,00,000", ValueKind.AMOUNT),
+        ("Rs 500", ValueKind.AMOUNT),
         ("hello+demo@beacon.example", ValueKind.EMAIL),
         ("+1 (415) 555\u20130136", ValueKind.PHONE),
         ("020\u00a07946\u00a00958", ValueKind.PHONE),
@@ -105,6 +111,52 @@ def test_approval_checks_company_terms_absent_from_the_source() -> None:
     assert engine.find_leaks(text, masked, terms) == [
         Leak(start, len(text) - 1, Reason.COMPANY_LIST, ValueKind.COMPANY)
     ]
+
+
+@pytest.mark.parametrize(
+    ("listed", "variant"),
+    [
+        ("Zoë O'Neil", "Zoë O\u2019Neil"),
+        ("Dash-Labs", "Dash\u2011Labs"),
+        ("Dash-Labs", "Dash\u2013Labs"),
+        ('The "Pine" Group', "The \u201cPine\u201d Group"),
+        ("Acme Corp", "Ac\u00adme Corp"),
+        ("Acme Corp", "Acme\u200b Corp"),
+        ("Acme Corp", "A\u200cc\u200dm\ufeffe\u2060\u2066 Corp"),
+        ("Acme Corp", "Acme\U000e0001 Corp"),
+    ],
+)
+def test_company_and_hidden_values_match_typography_and_format_characters(
+    listed: str, variant: str
+) -> None:
+    terms = (CompanyTerm(value=listed, kind=ValueKind.COMPANY),)
+    text = f"🧪 {variant}; {listed}"
+    masked = engine.mask(text, terms)
+    assert masked.text == "🧪 [COMPANY_1]; [COMPANY_1]"
+    assert masked.hidden["[COMPANY_1]"].original == variant
+    assert engine.find_leaks(text, masked, ()) == [
+        Leak(2, 2 + len(variant), Reason.HIDDEN_BEFORE, ValueKind.COMPANY),
+        Leak(4 + len(variant), len(text), Reason.HIDDEN_BEFORE, ValueKind.COMPANY),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "kind"),
+    [
+        ("test\u200buser@exam\ufeffple.example", ValueKind.EMAIL),
+        ("Rs.\u200d 5,00,\u00ad000", ValueKind.AMOUNT),
+        ("+1 (415) 555\u2011\u20600136", ValueKind.PHONE),
+    ],
+)
+def test_invisible_characters_do_not_break_detected_values(value: str, kind: ValueKind) -> None:
+    text = f"🧪 “{value}”."
+    name = f"[{kind}_1]"
+    masked = engine.mask(text, ())
+    assert masked.text == f"🧪 “{name}”."
+    assert masked.hidden[name].original == value
+    assert engine.restore(masked.text, masked, masked.text).text == text
+    leaks = engine.find_leaks(text, engine.mask("", ()), ())
+    assert [(leak.start, leak.end, leak.kind) for leak in leaks] == [(3, 3 + len(value), kind)]
 
 
 def test_secret_wins_then_longer_span_wins_across_overlaps() -> None:
@@ -164,7 +216,17 @@ def test_known_secret_cannot_be_exposed_as_a_company_term_or_restored() -> None:
     [
         ("PASSWORD:\u00a0", "blue-moon", ""),
         ("(password: ", "blue,moon;river", ")"),
+        ("password is ", "blue4moon", ""),
+        ("password - ", "blue@moon", ""),
+        ("password (portal): ", "winter-moon", ""),
+        ("passcode: ", "code-forest", ""),
+        ("PIN: ", "4821", ""),
+        ("api key ", "abcd" + "1234" + "efgh", ""),
+        ("api key password: ", "winter-moon", ""),
+        ("pa\u200bss\u00adword\u200d (\ufeffportal): ", "winter\u2060moon", ""),
+        ("passphrase: ", "all the made-up words", "\nNext line stays visible"),
         ("api\u2011key = “", "east meadow", "”"),
+        ("password: \u2018", "Jules'river", "\u2019"),
         ('{"api_key": "', 'sample\\"sunflower', '"}'),
         ("password: '", "test [COMPANY_8] value", "'"),
         ("Header: ", "gh" + "p_" + "abc123" * 6, "."),
@@ -187,6 +249,76 @@ def test_detects_new_secrets_on_both_paths(before: str, value: str, after: str) 
     assert engine.find_leaks(text, engine.mask("", ()), ()) == [
         Leak(len(before), len(before) + len(value), Reason.SECRET, ValueKind.SECRET)
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the password is required",
+        "the password is required.",
+        "password - see section 4",
+        "a key is needed",
+        "api key management",
+        "passphrase:\nWaiting for input",
+        'passphrase: "[SECRET_1]"',
+    ],
+)
+def test_secret_rules_leave_prose_and_placeholders_alone(text: str) -> None:
+    assert engine.mask(text, ()).text == text
+    assert engine.find_leaks(text, engine.mask("", ()), ()) == []
+
+
+def test_hidden_secret_matches_with_inserted_invisible_characters() -> None:
+    masked = engine.mask("password: bluebird", ())
+    text = "before blue\u00adbirdafter"
+    assert engine.find_leaks(text, masked, ()) == [
+        Leak(7, 16, Reason.HIDDEN_BEFORE, ValueKind.SECRET)
+    ]
+
+
+@pytest.mark.parametrize("text", ["$5$5", "€1$5", "1$5€"])
+def test_touching_amounts_mask_cleanly_and_restore(text: str) -> None:
+    masked = engine.mask(text, ())
+    assert PLACEHOLDER_PATTERN.sub("", masked.text) == ""
+    assert engine.find_leaks(masked.text, masked, ()) == []
+    assert engine.restore(masked.text, masked, masked.text).text == text
+
+
+def test_approval_check_stays_clean_for_seeded_adjacent_fragments() -> None:
+    terms = (CompanyTerm(value="Acme Corp", kind=ValueKind.COMPANY),)
+    fragments = ("$5", "€1", "10£", "1$5€", "555-0106", "user@test.example", "Acme Corp", "; ", "x")
+    seed = b"blackglass-adjacency-v1"
+    for case in range(500):
+        draws = sha256(seed + case.to_bytes(2)).digest()
+        text = "".join(fragments[draw % len(fragments)] for draw in draws[1 : 3 + draws[0] % 10])
+        masked = engine.mask(text, terms)
+        assert engine.find_leaks(masked.text, masked, terms) == [], text
+        restored = engine.restore(masked.text, masked, masked.text)
+        assert restored.text == text
+        assert restored.warnings == []
+
+
+def test_secondary_masking_keeps_original_secret_detectable() -> None:
+    terms = (CompanyTerm(value="[SECRET_1] Meadow", kind=ValueKind.COMPANY),)
+    masked = engine.mask("password: bluebird Meadow", terms)
+    assert masked.text == "password: [SECRET_1][COMPANY_1]"
+    assert engine.find_leaks(masked.text, masked, terms) == []
+    assert engine.find_leaks("bluebird", masked, terms) == [
+        Leak(0, 8, Reason.HIDDEN_BEFORE, ValueKind.SECRET)
+    ]
+
+
+def test_bounded_rechecks_cover_plaintext_without_consuming_literal_placeholders() -> None:
+    terms = tuple(
+        CompanyTerm(value=value, kind=ValueKind.COMPANY)
+        for value in ("Alpha", *(f"[COMPANY_{n}] B{n}" for n in range(1, 8)))
+    )
+    text = "Alpha B1 B2 B3 B4 B5 B6 B7 [PERSON_1] visible"
+    masked = engine.mask(text, terms)
+    assert "visible" not in masked.text
+    assert "[PERSON_1]" in masked.text
+    assert engine.find_leaks(masked.text, masked, terms) == []
+    assert engine.restore(masked.text, masked, masked.text).text == text
 
 
 def test_source_placeholders_are_reserved_and_never_expanded() -> None:
@@ -245,13 +377,20 @@ def test_restored_values_are_never_scanned_for_placeholders() -> None:
 
 def test_hostile_megabyte_finishes_quickly() -> None:
     security_marker = "-----BEGIN " + "PRIVATE KEY-----"
-    chunk = "password  " + "9" * 40 + "@bad." + "-123" * 10 + "    "
-    prefix = chunk * (500_000 // len(chunk)) + "\n1 " + "234 " * 100_000 + "\n"
+    chunk = "password (portal) is required; api key management; " + "9" * 40 + "@bad." + "-123" * 10
+    chunk += "    "
+    prefix = (
+        "A\u00adcme Corp\n" + chunk * (500_000 // len(chunk)) + "\n1 " + "234 " * 100_000 + "\n"
+    )
     partial_key = (security_marker + "\n") * 1500
-    text = prefix + partial_key + "Z" * (1_000_000 - len(prefix) - len(partial_key))
-    terms = (CompanyTerm(value="Z" * 2000, kind=ValueKind.COMPANY),)
+    text = prefix + partial_key + "Z" * (1_000_000 - len(prefix.encode()) - len(partial_key))
+    terms = (
+        CompanyTerm(value="Z" * 2000, kind=ValueKind.COMPANY),
+        CompanyTerm(value="Acme Corp", kind=ValueKind.COMPANY),
+    )
     started = perf_counter()
     masked = engine.mask(text, terms)
+    assert masked.text.startswith("[COMPANY_1]\n")
     assert masked.text.endswith("[SECRET_1]")
     assert masked.hidden["[SECRET_1]"].original == text[len(prefix) :]
     assert engine.find_leaks(masked.text, masked, terms) == []
