@@ -42,7 +42,8 @@ the repository once by running `claude` in it. Approvals you save in any worktre
 main checkout's `.claude/settings.local.json` and apply to all of them.
 
 `just wt-clean` lists every worktree with the reason it is kept, then asks before removing the
-rest. It only removes worktrees that Claude Code or T3 Code made and that are clean, unlocked, merged
+rest. It only looks in `.claude/worktrees/` and T3's folder for this repository, and only
+removes worktrees that are clean, unlocked, merged
 into `main` and free of ignored files that could not be rebuilt. For a squash-merged
 branch it asks GitHub through `gh` whether a merged pull request holds exactly that commit. Git may
 then keep the local branch, which you can delete yourself.
@@ -52,9 +53,10 @@ nothing is using the worktree, `git worktree unlock <path>` releases it.
 
 ### T3 Code
 
-Add the repository folder as a project. `t3.json` then starts each new thread in its own worktree,
-runs `just setup` there before the agent begins, and adds Run, Check and Fix actions. T3 keeps its
-worktrees in `~/.t3/worktrees/blackglass/`. Codex and other agents start from `AGENTS.md`, which
+Add the repository folder as a project, then import the actions from `t3.json` under **Settings →
+Projects → Actions**. By default each new thread then gets its own worktree in
+`~/.t3/worktrees/blackglass/`, and `just setup` runs there before the agent begins. There are also
+Run, Check and Fix actions. Your own T3 settings win over `t3.json`. Codex and other agents start from `AGENTS.md`, which
 points to the same rules as Claude Code.
 
 T3 does not read `.worktreeinclude`, so copy your `.env` into a T3 worktree yourself if you need it.

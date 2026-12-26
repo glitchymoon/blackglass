@@ -1,4 +1,4 @@
-"""Remove finished worktrees made by Claude Code or T3 Code, keeping anything that holds work.
+"""Remove finished worktrees from the Claude Code and T3 Code folders, keeping any that hold work.
 
 A worktree is removed only if it is clean, its branch is merged into main, and it holds no
 ignored file that could not be rebuilt. Git is never asked to force anything.
@@ -97,23 +97,38 @@ def lost_ignored_files(worktree: Path, main: Path) -> list[str]:
 
 
 def agent_worktree_homes(main: Path) -> tuple[Path, Path]:
-    return main / ".claude" / "worktrees", Path.home().resolve() / ".t3" / "worktrees" / main.name
+    return (
+        (main / ".claude" / "worktrees").resolve(),
+        (Path.home() / ".t3" / "worktrees" / main.name).resolve(),
+    )
+
+
+def has_edits_hidden_from_status(worktree: Path) -> bool:
+    """Whether a file is marked so that `git status` would not report edits to it."""
+    # Lower case means assume-unchanged, S means skip-worktree.
+    return any(
+        (line[:1].islower() or line[:1] == "S") and (worktree / line[2:]).exists()
+        for line in git_output(worktree, "ls-files", "-v", "-z").split("\0")
+    )
 
 
 def keep_reason(worktree: Worktree, main: Path, current: Path) -> str | None:
     """Say why a worktree must stay, or return None if it is safe to remove."""
-    if not any(worktree.path.is_relative_to(home) for home in agent_worktree_homes(main)):
-        return "not made by Claude Code or T3 Code"
+    path = worktree.path.resolve()
+    if not any(path.is_relative_to(home) for home in agent_worktree_homes(main)):
+        return "not in a Claude Code or T3 Code worktree folder"
     if worktree.locked:
         return "locked, possibly in use"
     if worktree.missing:
         return "directory is missing; see `git worktree prune`"
-    if current.is_relative_to(worktree.path):
+    if current.is_relative_to(path):
         return "you are inside it"
     if worktree.branch is None:
         return "detached HEAD, possibly mid-rebase"
     if git_output(worktree.path, "status", "--porcelain", "--untracked-files=all"):
         return "uncommitted or untracked files"
+    if has_edits_hidden_from_status(worktree.path):
+        return "files marked so that git hides their edits"
     if not any(
         git(worktree.path, "merge-base", "--is-ancestor", "HEAD", ref).returncode == 0
         for ref in MAIN_REFS
