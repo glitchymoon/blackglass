@@ -1,6 +1,8 @@
 """The whole flow, login, and what one employee or the AI tool can never get."""
 
 import asyncio
+import io
+import json
 import logging
 from uuid import UUID, uuid4
 
@@ -121,7 +123,8 @@ def test_nothing_private_reaches_the_logs(mode: Mode, caplog: pytest.LogCaptureF
     broker_side = [r for r in caplog.records if not r.name.startswith(("mcp.client", "client"))]
     logged = "\n".join(logging.Formatter().format(record) for record in broker_side)
     # Otherwise the check below could pass because nothing was captured.
-    assert any(record.name.startswith("mcp.server") for record in broker_side)
+    assert broker_side
+    assert not [r for r in broker_side if r.name.startswith("mcp.")]
     private = [
         *ORIGINALS,
         ONE,
@@ -275,6 +278,74 @@ def test_refuses_dns_rebinding(era: dict[str, str], headers: dict[str, str], sta
         assert response.status_code == status
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE", "PUT"])
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [({"Host": "evil.example"}, 421), ({"Origin": "https://evil.example"}, 403)],
+)
+def test_the_header_checks_come_before_any_answer_about_a_session(
+    method: str, headers: dict[str, str], status: int
+) -> None:
+    async def run() -> None:
+        async with (
+            Harness().serving() as broker,
+            httpx2.AsyncClient(trust_env=False, timeout=10) as http,
+        ):
+            known = {"Authorization": f"Bearer {ONE}", "Content-Type": "application/json"}
+            known |= {"Mcp-Session-Id": "unknown", "MCP-Protocol-Version": "2025-11-25"}
+            response = await http.request(method, broker.url, headers=known | headers)
+            unknown = await http.request(method, broker.url, headers=headers)
+
+        assert response.status_code == status
+        # Who is asking still comes first.
+        assert unknown.status_code == 401
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("era", [{}, MODERN], ids=["legacy", "modern"])
+@pytest.mark.parametrize("level", [logging.DEBUG, logging.INFO])
+def test_a_broken_request_is_not_quoted_in_the_logs(
+    era: dict[str, str], level: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Where a server's log would be written. `caplog` also listens further in.
+    log = io.StringIO()
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [logging.StreamHandler(log)])
+    monkeypatch.setattr(root, "level", level)
+    private = "Acme-Corp-made-up"
+    bodies = [
+        f'{{"{private}": ',
+        json.dumps({"jsonrpc": "2.0", "id": {"a": private}, "method": private}),
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": private}),
+        json.dumps(tool_call("request_document", description=private * 100, task="Check.")),
+        json.dumps(tool_call(private)),
+    ]
+
+    async def run() -> None:
+        async with (
+            Harness().serving() as broker,
+            httpx2.AsyncClient(trust_env=False, timeout=10) as http,
+        ):
+            headers = {
+                "Authorization": f"Bearer {ONE}",
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+                "Mcp-Session-Id": private,
+                **era,
+            }
+            sessions = [headers, headers | await handshake(broker, http)] if not era else [headers]
+            for each in sessions:
+                for body in bodies:
+                    await http.post(broker.url, content=body, headers=each)
+            await http.post(broker.url, content="{}", headers=headers | {"Origin": private})
+
+    asyncio.run(run())
+
+    assert "The MCP package reported a problem" in log.getvalue()
+    assert private not in log.getvalue()
 
 
 def test_allowed_hosts_are_a_setting() -> None:

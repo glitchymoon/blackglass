@@ -15,11 +15,15 @@ from mcp.server.auth.middleware.bearer_auth import (
 from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import (
+    TransportSecurityMiddleware,
+    TransportSecuritySettings,
+)
 from pydantic import Field
 from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.requests import Request
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from broker.interfaces import (
     DocumentSource,
@@ -42,6 +46,22 @@ ToolContext = Context[Any, Request]
 
 # At debug level this logs every event it sends, and those hold the approved text.
 logging.getLogger("sse_starlette.sse").addFilter(lambda record: record.levelno > logging.DEBUG)
+
+
+class _TypeOnly(logging.Handler):
+    """Passes on that something went wrong, without the message or traceback."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        kind = record.exc_info[0] if record.exc_info else None
+        name = kind.__name__ if kind else "no exception"
+        logger.log(record.levelno, "The MCP package reported a problem: %s", name)
+
+
+# Its messages and tracebacks quote requests and headers.
+_package_logger = logging.getLogger("mcp")
+_package_logger.setLevel(logging.WARNING)
+_package_logger.propagate = False
+_package_logger.addHandler(_TypeOnly())
 
 _REQUEST_DOCUMENT: Final = """\
 Ask to work with one confidential file. You do not get the file. The employee first checks a copy \
@@ -137,6 +157,21 @@ async def _run[T](context: ToolContext, work: Awaitable[T]) -> T:
     return results[0]
 
 
+class _CheckHeaders:
+    """Checks `Host` and `Origin` on every request.
+
+    The package does so too, but only after some of its own answers about MCP sessions.
+    """
+
+    def __init__(self, app: ASGIApp, settings: TransportSecuritySettings) -> None:
+        self._app = app
+        self._security = TransportSecurityMiddleware(settings)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refusal = await self._security.validate_request(Request(scope))
+        await (refusal or self._app)(scope, receive, send)
+
+
 class McpConnector:
     """The broker's `/mcp` endpoint. Add `route` to the app, and run `lifespan` inside its own."""
 
@@ -162,14 +197,14 @@ class McpConnector:
         # `log_level=None`: the package would otherwise configure the whole process's logging.
         self._server: MCPServer[Any] = MCPServer("blackglass", log_level=None)
         self._add_tools(service)
+        security = TransportSecuritySettings(allowed_hosts=settings.allowed_hosts)
         app = self._server.streamable_http_app(
-            streamable_http_path=MCP_PATH,
-            transport_security=TransportSecuritySettings(allowed_hosts=settings.allowed_hosts),
+            streamable_http_path=MCP_PATH, transport_security=security
         )
         self.route = Route(
             MCP_PATH,
             AuthenticationMiddleware(
-                RequireAuthMiddleware(app, required_scopes=[]),
+                RequireAuthMiddleware(_CheckHeaders(app, security), required_scopes=[]),
                 backend=BearerAuthBackend(_EmployeeTokens(login)),
             ),
         )

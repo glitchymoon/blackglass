@@ -1,9 +1,11 @@
 """The broker's calls to a vault."""
 
+import asyncio
 import logging
 from contextvars import ContextVar
 from http import HTTPStatus
 from typing import Final
+from weakref import WeakValueDictionary
 
 import anyio
 import httpx2
@@ -20,6 +22,8 @@ from contracts import (
 
 # The largest answer is the approved text, which JSON escaping can make six times longer.
 MAX_RESPONSE_BYTES: Final = 8 * MAX_DOCUMENT_BYTES
+# At once, to one vault. Each can hold an answer of that size in memory.
+MAX_CALLS_PER_VAULT: Final = 2
 _REQUEST_TIMEOUT: Final = 10.0
 # Bounds an answer that trickles in.
 _CALL_DEADLINE: Final = 30.0
@@ -43,6 +47,7 @@ class HttpVaultClient:
     def __init__(self, transport: httpx2.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
         self._tls = tls_context()
+        self._places: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 
     async def ingest(self, vault: VaultAccess, request: IngestRequest) -> None:
         body = request.model_dump_json().encode()
@@ -99,9 +104,11 @@ class HttpVaultClient:
         headers = {"Authorization": f"Bearer {vault.token}", "Accept-Encoding": "identity"}
         if body is not None:
             headers["Content-Type"] = "application/json"
+        places = self._places.setdefault(vault.base_url, asyncio.Semaphore(MAX_CALLS_PER_VAULT))
         with anyio.fail_after(_CALL_DEADLINE):
             # trust_env off: a proxy variable must not see the document or the token.
             async with (
+                places,
                 httpx2.AsyncClient(
                     transport=self._transport,
                     timeout=_REQUEST_TIMEOUT,

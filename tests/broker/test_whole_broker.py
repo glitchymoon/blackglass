@@ -13,6 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import ValidationError
 from tests.broker.login.standins import ALICE, BOB, PASSWORDS, TOKENS, employees, ticket_in
 from tests.broker.mcp.harness import Source, VaultNetwork, call, eventually, serve
+from tests.broker.mcp.test_real_parts import Stall
 from tests.broker.vaults.support import Clock, FakeSprites
 from tests.fakes import samples
 from tests.fakes.vault import FakeVault
@@ -122,6 +123,29 @@ def test_stopping_the_broker_removes_the_vaults(settings: Path) -> None:
         async with asyncio.timeout(30), serve(world.app) as base, ai(base, ALICE) as tool:
             await call(tool, "request_document", description="contract", task="Summarize.")
             assert world.fly.records
+        return world.fly
+
+    assert not asyncio.run(run()).records
+
+
+@pytest.mark.usefixtures("settings")
+@pytest.mark.parametrize("step", ["fork", "install", "ready"])
+def test_stopping_the_broker_while_a_vault_is_made_leaves_nothing(step: str) -> None:
+    async def run() -> FakeSprites:
+        world = World()
+        stall = Stall(world.fly, step)
+
+        async def ask(base: str) -> None:
+            async with ai(base, ALICE) as tool:
+                await call(tool, "request_document", description="contract", task="Do.")
+
+        async with asyncio.timeout(30):
+            async with serve(world.app) as base:
+                asking = asyncio.create_task(ask(base))
+                await stall.reached.wait()
+            # The broker has stopped. How that looked to the AI tool does not matter here.
+            await asyncio.wait([asking])
+            asking.exception()
         return world.fly
 
     assert not asyncio.run(run()).records
