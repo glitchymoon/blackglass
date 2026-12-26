@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
+from contracts import AnswerRequest, IngestRequest, ReleaseResponse
+
 
 @dataclass(frozen=True)
 class SourceDocument:
@@ -14,8 +16,8 @@ class SourceDocument:
 
 
 class DocumentSource(Protocol):
-    async def fetch(self, description: str) -> SourceDocument | None:
-        """Return the one file that matches, or None if there is no single clear match."""
+    async def fetch(self, employee_id: str, description: str) -> SourceDocument | None:
+        """Return the one clear match among files this employee may read, or None."""
         ...
 
 
@@ -49,4 +51,23 @@ class SessionStore(Protocol):
 
     async def get(self, session_id: UUID) -> Session | None: ...
 
+    async def list_all(self) -> list[Session]: ...
+
     async def remove(self, session_id: UUID) -> None: ...
+
+
+class VaultClient(Protocol):
+    async def ingest(self, vault: VaultAccess, request: IngestRequest) -> None: ...
+
+    async def release(self, vault: VaultAccess) -> ReleaseResponse: ...
+
+    async def submit_answer(self, vault: VaultAccess, request: AnswerRequest) -> None: ...
+
+
+class TicketSigner(Protocol):
+    @property
+    def public_key_pem(self) -> str:
+        """Goes into every `IngestRequest`. The private key never leaves the signer."""
+        ...
+
+    def sign(self, session: Session) -> str: ...

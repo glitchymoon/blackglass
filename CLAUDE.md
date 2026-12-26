@@ -31,7 +31,8 @@ it is exactly what CI runs. `just --list` shows the rest.
 - Tickets must not reach logs: uvicorn's access log records query strings, and it logs unhandled
   exceptions with their message. Fix both before adding the review page or `/ingest`.
 - No real client data anywhere: tests, demo files and examples use made-up samples only.
-- The vault makes no outbound network calls. No HTTP clients, telemetry exporters or SDKs that
+- The vault makes no outbound network calls, except the local model on loopback and the isolation
+  drill, which tries one fixed address and sends no session data. No HTTP clients, telemetry exporters or SDKs that
   phone home in `vault/`.
 - `broker` and `vault` never import each other. `tests/test_boundaries.py` enforces it.
 - A change to `contracts/` needs the agreement of both owners, broker and vault.

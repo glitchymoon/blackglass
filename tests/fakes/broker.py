@@ -36,7 +36,4 @@ class FakeBroker:
         )
 
     def sign(self, claims: TicketClaims) -> str:
-        payload = claims.model_dump(mode="json")
-        # JWT wants times as seconds, not as ISO strings.
-        payload |= {"iat": int(claims.iat.timestamp()), "exp": int(claims.exp.timestamp())}
-        return jwt.encode(payload, self._key, algorithm=TICKET_ALGORITHM)
+        return jwt.encode(claims.model_dump(mode="json"), self._key, algorithm=TICKET_ALGORITHM)

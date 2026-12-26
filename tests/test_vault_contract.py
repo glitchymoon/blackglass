@@ -1,7 +1,12 @@
-"""Rules every vault must follow. Add the real vault to `vault` so both stay in step."""
+"""Rules every vault must follow. Add the real vault to `vault` so both stay in step.
 
+For the real vault, `approve` signs a ticket with `broker`, enters, and posts the review form.
+"""
+
+import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,11 +23,12 @@ CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer")]
 @dataclass
 class VaultUnderTest:
     client: TestClient
-    approve: Callable[[], None]
+    approve: Callable[[str], None]
+    broker: FakeBroker = field(default_factory=FakeBroker)
 
-    def ingest(self) -> int:
-        body = FakeBroker().ingest_request().model_dump_json()
-        return self.client.post("/ingest", content=body).status_code
+    def ingest(self, **changes: Any) -> int:
+        body = self.broker.ingest_request().model_dump(mode="json") | changes
+        return self.client.post("/ingest", json=body).status_code
 
     def release(self) -> ReleaseResponse:
         response = self.client.get("/release")
@@ -30,15 +36,21 @@ class VaultUnderTest:
         return ReleaseResponse.model_validate_json(response.content)
 
     def answer(self) -> int:
-        body = AnswerRequest(answer=samples.read("answer.txt")).model_dump_json()
-        return self.client.post("/answer", content=body).status_code
+        body = AnswerRequest(answer=samples.read("answer.txt"))
+        return self.client.post("/answer", json=body.model_dump(mode="json")).status_code
+
+    def start_review(self) -> None:
+        assert self.ingest() == 202
+        deadline = time.monotonic() + 5
+        while self.release().status is SessionStatus.PREPARING:
+            assert time.monotonic() < deadline, "the vault never became ready for review"
+            time.sleep(0.01)
 
 
 @pytest.fixture(params=["fake"])
 def vault() -> Iterator[VaultUnderTest]:
     fake = FakeVault(TOKEN)
-    headers = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
-    with TestClient(fake.app, headers=headers) as client:
+    with TestClient(fake.app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         yield VaultUnderTest(client, fake.approve)
 
 
@@ -57,32 +69,62 @@ def test_holds_one_document_only(vault: VaultUnderTest) -> None:
     assert vault.ingest() == 409
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"document": "not base64!"},
+        {"document": "/w=="},  # one byte, 0xFF, which is not UTF-8
+        {"ticket_public_key": "not a key"},
+    ],
+)
+def test_unusable_documents_leave_the_vault_empty(
+    vault: VaultUnderTest, changes: dict[str, str]
+) -> None:
+    assert vault.ingest(**changes) == 422
+    assert vault.ingest() == 202
+
+
+def test_rejected_input_is_not_repeated(vault: VaultUnderTest) -> None:
+    response = vault.client.post("/ingest", json={"fake-field": "fake-text"})
+
+    assert response.status_code == 422
+    assert "fake-" not in response.text
+
+
 def test_releases_nothing_before_approval(vault: VaultUnderTest) -> None:
-    assert vault.release().text is None
-    vault.ingest()
+    assert vault.release() == ReleaseResponse(status=SessionStatus.PREPARING)
+    vault.start_review()
 
-    release = vault.release()
-
-    assert release.status in {SessionStatus.PREPARING, SessionStatus.IN_REVIEW}
-    assert release.text is None
+    assert vault.release() == ReleaseResponse(status=SessionStatus.IN_REVIEW)
 
 
 def test_takes_no_answer_before_approval(vault: VaultUnderTest) -> None:
-    vault.ingest()
+    vault.start_review()
 
     assert vault.answer() == 409
 
 
-def test_releases_exactly_the_approved_text(vault: VaultUnderTest) -> None:
-    vault.ingest()
-    vault.approve()
+def test_releases_exactly_what_the_employee_approved(vault: VaultUnderTest) -> None:
+    vault.start_review()
+    edited = samples.read("approved.txt") + "\nOne line the employee added.\n"
 
-    assert vault.release().text == samples.read("approved.txt")
+    # Browsers submit text boxes with CRLF line endings.
+    vault.approve(edited.replace("\n", "\r\n"))
+
+    assert vault.release() == ReleaseResponse(status=SessionStatus.APPROVED, text=edited)
+
+
+def test_a_leak_blocks_approval(vault: VaultUnderTest) -> None:
+    vault.start_review()
+
+    vault.approve(samples.read("approved.txt") + "Signed by John Smith")
+
+    assert vault.release() == ReleaseResponse(status=SessionStatus.IN_REVIEW)
 
 
 def test_takes_one_answer_then_stops_releasing(vault: VaultUnderTest) -> None:
-    vault.ingest()
-    vault.approve()
+    vault.start_review()
+    vault.approve(samples.read("approved.txt"))
 
     assert vault.answer() == 204
     assert vault.answer() == 409
