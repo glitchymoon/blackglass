@@ -26,10 +26,11 @@ class Services:
     vaults: VaultClient
 
 
+# `model_validate({})` reads the environment and `.env`, like a call without arguments does.
 def real_services() -> Services:
     return Services(
-        source=BoxSource(BoxSettings()),  # pyright: ignore[reportCallIssue]
-        manager=SpriteVaultManager(VaultSettings()),  # pyright: ignore[reportCallIssue]
+        source=BoxSource(BoxSettings.model_validate({})),
+        manager=SpriteVaultManager(VaultSettings.model_validate({})),
         vaults=HttpVaultClient(),
     )
 
@@ -52,11 +53,11 @@ def create_base_app(lifespan: Lifespan | None = None) -> FastAPI:
 def create_app(services: Services | None = None) -> FastAPI:
     """The whole broker. Run it as one process: sessions and logins live in its memory."""
     services = services or real_services()
-    login = PasswordLogin(LoginSettings().employees)  # pyright: ignore[reportCallIssue]
+    login = PasswordLogin(LoginSettings.model_validate({}).employees)
     signer = Ed25519TicketSigner()
     sessions = InMemorySessionStore()
     connector = McpConnector(
-        McpSettings(),  # pyright: ignore[reportCallIssue]
+        McpSettings.model_validate({}),
         source=services.source,
         manager=services.manager,
         store=sessions,
@@ -64,8 +65,9 @@ def create_app(services: Services | None = None) -> FastAPI:
         signer=signer,
         login=login,
     )
-    # Last, so that no setting can fail while the file is open.
-    receipts = SqliteReceiptStore(ReceiptSettings().path)  # pyright: ignore[reportCallIssue]
+    # FastAPI checks these again, but only once the file below is open.
+    get_settings()
+    receipts = SqliteReceiptStore(ReceiptSettings.model_validate({}).path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
