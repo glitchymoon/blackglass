@@ -25,9 +25,16 @@ def _words(text: str) -> set[str]:
 
 
 def best_match(description: str, names: Sequence[str]) -> int | None:
-    """Return the index of the one name sharing the most words, or None if none or several do."""
+    """Return the index of the one name sharing the most words, or None if none or several do.
+
+    One side's words must all be on the other: "Globex contract" must not find "Acme contract".
+    """
     wanted = _words(description)
-    scores = [len(wanted & _words(PurePosixPath(name).stem)) for name in names]
+    scores: list[int] = []
+    for name in names:
+        words = _words(PurePosixPath(name).stem)
+        shared = wanted & words
+        scores.append(len(shared) if shared in (wanted, words) else 0)
     best = max(scores, default=0)
     if best == 0 or scores.count(best) != 1:
         return None

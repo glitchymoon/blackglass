@@ -1,6 +1,8 @@
 """The Box source against a stand-in Box behind a mock transport."""
 
 import asyncio
+import gzip
+import itertools
 import logging
 import traceback
 from collections.abc import AsyncIterator
@@ -55,6 +57,7 @@ class FakeBox:
                 "id": str(number),
                 "name": name,
                 "size": self.listed_sizes.get(name, len(content)),
+                "file_version": {"type": "file_version", "id": f"70{number}"},
             }
             for number, (name, content) in enumerate(self.files.items(), start=1)
         ]
@@ -157,7 +160,7 @@ def test_lists_only_the_configured_folder() -> None:
     listing = box.requests[0].url
     assert listing.path == f"/v1/gateway/box/conn_test/2.0/folders/{FOLDER}/items"
     assert listing.params["usemarker"] == "true"
-    assert listing.params["fields"] == "name,size"
+    assert listing.params["fields"] == "name,size,file_version"
 
 
 def test_follows_paging() -> None:
@@ -171,6 +174,8 @@ def test_follows_paging() -> None:
     assert document is not None
     assert document.name == "contract.txt"
     assert [r.url.params.get("marker") for r in box.requests[:3]] == [None, "2", "4"]
+    assert box.downloads[0].url.path.endswith("/files/6/content")
+    assert box.downloads[0].url.params["version"] == "706"
 
 
 def test_sees_an_equal_match_on_a_later_page() -> None:
@@ -317,14 +322,55 @@ def test_every_request_has_a_timeout() -> None:
 
 
 def test_the_whole_fetch_has_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    markers = itertools.count(1)
+
     async def endless(_request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(0.01)
-        return httpx2.Response(200, json={"entries": [], "next_marker": "again"})
+        marker = str(next(markers))
+        return httpx2.Response(200, json={"entries": [], "next_marker": marker})
 
     monkeypatch.setattr(source, "_FETCH_DEADLINE", 0.05)
 
     with pytest.raises(BoxUnavailableError):
         fetch(httpx2.MockTransport(endless))
+
+
+def test_a_repeated_page_stops_the_listing() -> None:
+    box = FakeBox({})
+    box.listing = httpx2.Response(200, json={"entries": [], "next_marker": "again"})
+
+    with pytest.raises(BoxUnavailableError):
+        fetch(box)
+
+    assert len(box.requests) == 2
+
+
+def test_a_compressed_download_is_refused() -> None:
+    box = FakeBox({"contract.txt": DEMO})
+    box.download = httpx2.Response(
+        200, content=gzip.compress(DEMO), headers={"Content-Encoding": "gzip"}
+    )
+
+    with pytest.raises(BoxUnavailableError):
+        fetch(box)
+
+
+def test_an_empty_file_is_refused() -> None:
+    assert fetch(FakeBox({"contract.txt": b""})) is None
+
+
+@pytest.mark.parametrize(
+    ("description", "found"),
+    [
+        ("Globex contract", False),
+        ("Acme contract", True),
+        ("the Acme services contract, to list the main risks", True),
+    ],
+)
+def test_never_returns_another_companys_file(description: str, found: bool) -> None:
+    box = FakeBox({"Acme services contract.txt": DEMO})
+
+    assert (fetch(box, description) is not None) == found
 
 
 @pytest.mark.parametrize(
@@ -370,6 +416,8 @@ def test_nothing_sensitive_is_logged_or_raised(
         fetch(httpx2.MockTransport(handle), PRIVATE_DESCRIPTION)
     except BoxUnavailableError as error:
         output = "".join(traceback.format_exception(error))
+        # Error reporters follow this even when a traceback hides it.
+        output += repr(error.__context__)
 
     assert bool(output) == (failure is not None)
     output += caplog.text
