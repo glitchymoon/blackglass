@@ -124,8 +124,34 @@ def test_the_age_limit_keeps_the_latest_receipt(unreadable: str) -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("known", [SessionStatus.IN_REVIEW, SessionStatus.APPROVED])
-def test_an_expired_vault_does_not_turn_an_old_receipt_into_a_denial(known: SessionStatus) -> None:
+@pytest.mark.parametrize("remembered", SessionStatus)
+@pytest.mark.parametrize("later", SessionStatus)
+def test_a_later_status_only_adds_a_proven_approval_to_an_old_receipt(
+    remembered: SessionStatus, later: SessionStatus
+) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = remembered
+        await h.watcher.sweep()
+        h.vault.receipt_unavailable = True
+        h.vault.status = later
+        await h.watcher.sweep()
+        h.clock.advance(35 * 60)
+        await h.watcher.sweep()
+
+        final = {"closed", "rejected", "expired", "failed"}
+        proof = {"approved": "approved", "answered": "answered", "closed": "answered"}
+        expected = remembered if remembered in final else proof.get(later, remembered)
+        assert h.receipts.data[SID].status == expected
+        assert not h.fly.records
+        assert not h.sessions.data
+
+    asyncio.run(scenario())
+
+
+def test_an_approval_seen_only_in_a_release_is_not_lost_when_the_vault_expires() -> None:
     async def scenario() -> None:
         h = Harness()
         await h.manager.startup()
@@ -133,12 +159,12 @@ def test_an_expired_vault_does_not_turn_an_old_receipt_into_a_denial(known: Sess
         h.vault.status = SessionStatus.IN_REVIEW
         await h.watcher.sweep()
         h.vault.receipt_unavailable = True
-        for status in (known, SessionStatus.EXPIRED):
+        for status in (SessionStatus.APPROVED, SessionStatus.EXPIRED):
             h.vault.status = status
             await h.watcher.sweep()
         h.clock.advance(10)
         await h.watcher.sweep()
-        assert h.receipts.data[SID].status == known
+        assert h.receipts.data[SID].status == SessionStatus.APPROVED
         assert not h.fly.records
 
     asyncio.run(scenario())

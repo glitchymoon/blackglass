@@ -29,6 +29,13 @@ _SHUTDOWN_RECEIPTS_TIMEOUT: Final = 7.0
 _FINAL: Final = frozenset(
     {SessionStatus.CLOSED, SessionStatus.REJECTED, SessionStatus.EXPIRED, SessionStatus.FAILED}
 )
+# What a status says for certain about a session whose receipt can no longer be read. The counts are
+# then old, so none of these is final: the receipt page adds that later events are missing.
+_PROVEN: Final = {
+    SessionStatus.APPROVED: SessionStatus.APPROVED,
+    SessionStatus.ANSWERED: SessionStatus.ANSWERED,
+    SessionStatus.CLOSED: SessionStatus.ANSWERED,
+}
 
 
 class LifecycleClock(Protocol):
@@ -368,12 +375,12 @@ class VaultWatcher:
         except Exception:
             _LOG.warning("Could not read a vault's status.")
             return None
-        # An older receipt must not deny an approval that the vault has since reported. An expired
-        # vault does not say whether there was one, so the receipt then keeps what is known.
-        if status is not SessionStatus.EXPIRED and (
-            seen := self._receipt_seen.get(session.session_id)
-        ):
-            self._receipt_seen[session.session_id] = seen.model_copy(update={"status": status})
+        # An older receipt must not deny an approval that the vault has since reported. Any other
+        # status proves nothing: a vault that crashed and started again says `preparing`.
+        seen = self._receipt_seen.get(session.session_id)
+        proven = _PROVEN.get(status)
+        if seen is not None and seen.status not in _FINAL and proven is not None:
+            self._receipt_seen[session.session_id] = seen.model_copy(update={"status": proven})
         return status
 
     async def _save_receipt(self, session_id: UUID) -> None:
