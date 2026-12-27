@@ -276,6 +276,16 @@ def test_the_approval_time_is_shown_in_utc(client: TestClient, store: SqliteRece
     assert "Approved 31 December 2026 at 21:37 UTC" in text
 
 
+def test_an_impossible_approval_time_does_not_break_the_page(
+    client: TestClient, store: SqliteReceiptStore
+) -> None:
+    approved_at = datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=14)))
+
+    text = read(client, store, make_receipt(approved_at=approved_at)).text
+
+    assert "Time not recorded" in text
+
+
 @pytest.mark.parametrize(
     ("blocked", "words"),
     [

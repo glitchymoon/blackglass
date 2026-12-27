@@ -69,6 +69,14 @@ def test_a_receipt_survives_closing_and_reopening(path: Path, receipt: Receipt) 
         second.close()
 
 
+def test_other_accounts_on_the_machine_cannot_read_the_file(
+    store: SqliteReceiptStore, path: Path
+) -> None:
+    asyncio.run(store.save(make_receipt()))
+
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
 def test_an_unknown_session_has_no_receipt(store: SqliteReceiptStore) -> None:
     asyncio.run(store.save(make_receipt()))
 

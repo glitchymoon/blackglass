@@ -57,8 +57,12 @@ def render(receipt: Receipt) -> str:
     headline, detail = _STATUSES[receipt.status]
     released = receipt.approved_at is not None or receipt.status in _AFTER_APPROVAL
 
-    if receipt.approved_at is not None:
-        moment = receipt.approved_at.astimezone(UTC)
+    try:
+        moment = receipt.approved_at and receipt.approved_at.astimezone(UTC)
+    except OverflowError:
+        # The time comes from the vault, and can be too close to year 1 or 9999 to convert.
+        moment = None
+    if moment is not None:
         approved = f"{moment.day} {moment:%B %Y at %H:%M} UTC"
     else:
         approved = "Time not recorded" if released else "Never approved"

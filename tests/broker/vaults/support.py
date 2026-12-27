@@ -204,6 +204,7 @@ class Vault:
     def __init__(self, events: list[str]) -> None:
         self.events = events
         self.status = SessionStatus.PREPARING
+        self.calls: list[VaultAccess] = []
         self.release_calls: list[VaultAccess] = []
         self.hang: VaultAccess | None = None
         self.hanging = asyncio.Event()
@@ -214,17 +215,12 @@ class Vault:
 
     async def release(self, vault: VaultAccess) -> ReleaseResponse:
         self.release_calls.append(vault)
-        if self.hang == vault:
-            self.hanging.set()
-            first = len(self.release_calls)
-            try:
-                await asyncio.Event().wait()
-            finally:
-                self.polled_during_hang.extend(self.release_calls[first:])
+        await self._reach(vault)
         return ReleaseResponse(status=self.status)
 
     async def receipt(self, vault: VaultAccess) -> Receipt:
-        self.events.append("receipt")
+        self.calls.append(vault)
+        await self._reach(vault)
         if self.receipt_unavailable:
             raise VaultUnavailableError(f"{BODY} {vault.base_url} {vault.token}")
         return Receipt(
@@ -235,6 +231,15 @@ class Vault:
             clues_flagged=0,
             approvals_blocked=0,
         )
+
+    async def _reach(self, vault: VaultAccess) -> None:
+        if self.hang == vault:
+            self.hanging.set()
+            first = len(self.calls)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                self.polled_during_hang.extend(self.calls[first:])
 
     async def ingest(self, vault: VaultAccess, request: IngestRequest) -> None:
         raise AssertionError("The watcher must not ingest a document")

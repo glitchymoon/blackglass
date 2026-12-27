@@ -11,10 +11,10 @@ from weakref import WeakValueDictionary
 
 import httpx2
 
-from broker.interfaces import ReceiptStore, SessionStore, VaultAccess, VaultClient
+from broker.interfaces import ReceiptStore, Session, SessionStore, VaultAccess, VaultClient
 from broker.vaults.settings import VaultSettings
 from broker.vaults.sprites import PREFIX, Sprites, VaultLifecycleError, quiet_http
-from contracts import SessionStatus
+from contracts import Receipt, SessionStatus
 
 _LOG = logging.getLogger(__name__)
 _SWEEP_INTERVAL: Final = 3.0
@@ -235,6 +235,8 @@ class VaultWatcher:
         self._manager = manager
         self._clock = clock
         self._final_seen: dict[UUID, float] = {}
+        # The latest from each vault, in case it cannot be read at the end.
+        self._receipt_seen: dict[UUID, Receipt] = {}
 
     async def run(self) -> None:
         while True:
@@ -260,11 +262,9 @@ class VaultWatcher:
     async def sweep(self) -> None:
         inventory, session_ids = await asyncio.gather(self._inventory(), self._session_ids())
         if session_ids is not None:
-            self._final_seen = {
-                sid: self._final_seen[sid]
-                for sid in session_ids.values()
-                if sid in self._final_seen
-            }
+            open_ids = set(session_ids.values())
+            for sid in (self._final_seen.keys() | self._receipt_seen.keys()) - open_ids:
+                self._forget(sid)
         manager = self._manager
         names = set(inventory or ()) | set(session_ids or ()) | manager.fleet.pending
         names.update(manager.fleet.allocations)
@@ -297,6 +297,8 @@ class VaultWatcher:
                     else created_at is not None and self._clock.time() - created_at >= _MAX_AGE
                 )
                 if name in manager.fleet.pending or expired:
+                    if session_id is not None and name not in manager.fleet.pending:
+                        await self._keep_last_receipt(session_id)
                     if await manager.fleet.delete(name) and session_id is not None:
                         await self._remove(session_id)
                 elif session_id is not None:
@@ -331,28 +333,67 @@ class VaultWatcher:
             manager.fleet.forget(name)
             await self._remove(session_id)
             return
-        try:
-            release = await _bounded(self._vault.release(session.vault))
-            if release.status in _FINAL:
-                self._final_seen.setdefault(session_id, self._clock.monotonic())
-        except Exception:
-            _LOG.warning("Could not read a vault's status.")
+        if await self._status(session) in _FINAL:
+            self._final_seen.setdefault(session_id, self._clock.monotonic())
 
         final_at = self._final_seen.get(session_id)
         if final_at is None or self._clock.monotonic() - final_at < _FINAL_GRACE:
             return
-        try:
-            receipt = await _bounded(self._vault.receipt(session.vault))
-            if receipt.session_id == session_id and receipt.employee_id == session.employee_id:
-                await _bounded(self._receipts.save(receipt))
-        except Exception:
-            _LOG.warning("Could not keep a vault receipt.")
+        await self._save_receipt(session_id)
         if await manager.fleet.delete(name):
             await self._remove(session_id)
 
+    async def _status(self, session: Session) -> SessionStatus | None:
+        # The receipt carries the status, is small and, unlike a release, never waits behind the
+        # AI tool's own calls to this vault.
+        try:
+            receipt = await _bounded(self._vault.receipt(session.vault))
+        except Exception:
+            _LOG.warning("Could not read a vault's receipt.")
+        else:
+            if (receipt.session_id, receipt.employee_id) == (
+                session.session_id,
+                session.employee_id,
+            ):
+                self._receipt_seen[session.session_id] = receipt
+            return receipt.status
+        try:
+            return (await _bounded(self._vault.release(session.vault))).status
+        except Exception:
+            _LOG.warning("Could not read a vault's status.")
+            return None
+
+    async def _save_receipt(self, session_id: UUID) -> None:
+        receipt = self._receipt_seen.get(session_id)
+        if receipt is None:
+            return
+        try:
+            await _bounded(self._receipts.save(receipt))
+        except Exception:
+            _LOG.warning("Could not keep a vault receipt.")
+
+    async def _keep_last_receipt(self, session_id: UUID) -> None:
+        """Save what the vault says now, or what it said last, before it is deleted early."""
+        try:
+            session = await _bounded(self._sessions.get(session_id))
+        except Exception:
+            session = None
+        if session is not None:
+            await self._status(session)
+        await self._save_receipt(session_id)
+
+    async def keep_open_receipts(self) -> None:
+        """At shutdown: approved text may be out already, and its record must not go too."""
+        session_ids = await self._session_ids() or {}
+        await asyncio.gather(*map(self._keep_last_receipt, session_ids.values()))
+
     async def _remove(self, session_id: UUID) -> None:
         await _bounded(self._sessions.remove(session_id))
+        self._forget(session_id)
+
+    def _forget(self, session_id: UUID) -> None:
         self._final_seen.pop(session_id, None)
+        self._receipt_seen.pop(session_id, None)
 
 
 @asynccontextmanager
@@ -360,14 +401,14 @@ async def vault_lifespan(
     manager: SpriteVaultManager, sessions: SessionStore, vault: VaultClient, receipts: ReceiptStore
 ) -> AsyncGenerator[None]:
     await manager.startup()
-    watcher = asyncio.create_task(
-        VaultWatcher(sessions, vault, receipts, manager, manager.clock).run()
-    )
+    watcher = VaultWatcher(sessions, vault, receipts, manager, manager.clock)
+    watching = asyncio.create_task(watcher.run())
     try:
         yield
     finally:
-        watcher.cancel()
+        watching.cancel()
         try:
-            await asyncio.gather(watcher, return_exceptions=True)
+            await asyncio.gather(watching, return_exceptions=True)
+            await watcher.keep_open_receipts()
         finally:
             await manager.shutdown()

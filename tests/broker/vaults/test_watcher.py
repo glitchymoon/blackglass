@@ -39,9 +39,10 @@ def test_final_grace_and_cleanup_order(status: SessionStatus) -> None:
         h.clock.advance(0.001)
         await h.watcher.sweep()
 
-        assert h.fly.events == ["receipt", "save", "delete", "remove"]
+        assert h.fly.events == ["save", "delete", "remove"]
         assert h.receipts.data[SID].status == status
-        assert len(h.vault.release_calls) == 4
+        assert len(h.vault.calls) == 4
+        assert not h.vault.release_calls
         assert not h.fly.records
         assert not h.sessions.data
 
@@ -99,6 +100,58 @@ def test_35_minute_cap_including_abandoned_handoff(store_session: bool) -> None:
         await h.watcher.sweep()
         assert not h.fly.records
         assert not h.sessions.data
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_age_limit_keeps_the_latest_receipt(readable: bool) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = SessionStatus.IN_REVIEW
+        await h.watcher.sweep()
+        h.vault.status = SessionStatus.APPROVED
+        h.vault.receipt_unavailable = not readable
+        h.clock.advance(2100)
+        await h.watcher.sweep()
+        assert h.fly.events == ["save", "delete", "remove"]
+        latest = SessionStatus.APPROVED if readable else SessionStatus.IN_REVIEW
+        assert h.receipts.data[SID].status == latest
+
+    asyncio.run(scenario())
+
+
+def test_a_final_session_keeps_the_receipt_read_before_the_vault_froze() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = SessionStatus.CLOSED
+        await h.watcher.sweep()
+        h.vault.receipt_unavailable = True
+        h.clock.advance(10)
+        await h.watcher.sweep()
+        assert h.receipts.data[SID].status == SessionStatus.CLOSED
+        assert not h.fly.records
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("problem", [None, "unreadable", "unsavable"])
+def test_stopping_the_broker_keeps_receipts_of_open_sessions(problem: str | None) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        async with vault_lifespan(h.manager, h.sessions, h.vault, h.receipts):
+            await h.open_session()
+            h.vault.status = SessionStatus.APPROVED
+            h.vault.receipt_unavailable = problem == "unreadable"
+            h.receipts.unavailable = problem == "unsavable"
+        assert not h.fly.records
+        if problem is None:
+            assert h.receipts.data[SID].status == SessionStatus.APPROVED
+            assert h.fly.events.index("save") < h.fly.events.index("delete")
 
     asyncio.run(scenario())
 
@@ -207,7 +260,7 @@ def test_failed_delete_is_retried_even_if_inventory_fails(mode: str) -> None:
         assert not h.fly.records
         assert not h.sessions.data
         if mode == "final":
-            assert h.fly.events.count("receipt") == 1
+            assert h.fly.events.count("save") == 1
 
     asyncio.run(scenario())
 
@@ -226,7 +279,7 @@ def test_list_omission_does_not_remove_session_until_get_confirms() -> None:
         h.fly.hook = reply
         await h.watcher.sweep()
         assert SID in h.sessions.data
-        assert len(h.vault.release_calls) == 1
+        assert len(h.vault.calls) == 1
         del h.fly.records[NAME]
         await h.watcher.sweep()
         assert SID not in h.sessions.data
@@ -247,9 +300,9 @@ def test_session_stays_until_background_deletion_finishes() -> None:
         await h.watcher.sweep()
         assert SID in h.sessions.data
         assert NAME in h.fly.records
-        assert h.fly.events == ["receipt", "save", "delete"]
+        assert h.fly.events == ["save", "delete"]
         await h.watcher.sweep()
-        assert h.fly.events == ["receipt", "save", "delete", "delete", "remove"]
+        assert h.fly.events == ["save", "delete", "delete", "remove"]
         assert not h.sessions.data
         assert not h.fly.records
 
@@ -289,11 +342,11 @@ def test_hanging_vault_does_not_hold_up_other_sessions(monkeypatch: pytest.Monke
 
         await h.watcher.sweep()
         assert h.vault.hanging.is_set()
-        assert other in h.vault.release_calls
+        assert other in h.vault.calls
         h.clock.advance(10)
         await h.watcher.sweep()
         assert h.fly.deleted == [OTHER_NAME]
-        assert other in h.vault.polled_during_hang or h.vault.release_calls[:2] == [
+        assert other in h.vault.polled_during_hang or h.vault.calls[:2] == [
             other,
             h.vault.hang,
         ]

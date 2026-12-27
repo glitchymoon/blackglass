@@ -118,6 +118,31 @@ def test_a_failure_cleans_up(
     assert SENSITIVE not in caplog.text
 
 
+def test_wrong_guesses_at_a_title_run_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(service, "monotonic", lambda: now[0])
+
+    async def run() -> None:
+        async with Harness().serving() as broker, broker.ai() as ai, broker.ai(TWO) as other:
+            document, broker.source.document = broker.source.document, None
+            for _ in range(service.MAX_MISSES):
+                said = await refusal(ai, "request_document", description="Acme", task="Check.")
+                assert said == service.NO_MATCH
+            broker.source.document = document
+
+            # Even a right guess now gives nothing away, and the file store is not asked.
+            asked = len(broker.source.fetched)
+            said = await refusal(ai, "request_document", description="Acme", task="Check.")
+            assert said == service.TOO_MANY_MISSES
+            assert len(broker.source.fetched) == asked
+
+            await request(other)
+            now[0] += 601
+            await request(ai)
+
+    asyncio.run(run())
+
+
 def test_a_session_that_cannot_be_stored_leaves_no_vault() -> None:
     async def run() -> None:
         async with Harness(FailingStore()).serving() as broker, broker.ai() as ai:
