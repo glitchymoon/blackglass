@@ -253,6 +253,84 @@ def test_company_names_match_as_a_reader_sees_them(text: str, expected: str) -> 
     assert bool(engine.find_leaks(text, masked, terms)) == (text != expected)
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("USD 5,000,000 USD 6,000,000", "[AMOUNT_1] [AMOUNT_2]"),
+        ("EUR 1,200,000\tUSD 1,500,000", "[AMOUNT_1]\t[AMOUNT_2]"),
+        ("INR 5,00,000 INR 6,00,000 INR 7,00,000", "[AMOUNT_1] [AMOUNT_2] [AMOUNT_3]"),
+        ("Rs. 500 Rs. 600", "[AMOUNT_1] [AMOUNT_2]"),
+        ("USD\n5,000,000\nUSD\n6,000,000", "[AMOUNT_1]\n[AMOUNT_2]"),
+        ("500 EUR 600 EUR", "[AMOUNT_1]"),
+        ("| USD | 2,000,000 |", "| [AMOUNT_1] |"),
+        ("| 2,000,000 | USD | 3,000,000 | USD |", "| [AMOUNT_1] |"),
+        ("$(2,000,000)", "[AMOUNT_1]"),
+        ("$2,000,000 to 3,000,000", "[AMOUNT_1]"),
+        ("2 million US dollars", "[AMOUNT_1]"),
+        ("COP 5,000,000, then 5,000,000 COP", "[AMOUNT_1], then [AMOUNT_2]"),
+    ],
+)
+def test_amounts_side_by_side_and_in_tables_are_all_hidden(text: str, expected: str) -> None:
+    masked = engine.mask(text, ())
+    assert masked.text == expected
+    assert engine.find_leaks(masked.text, masked, ()) == []
+    assert engine.restore(masked.text, masked, masked.text).text == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Acme **Corp**", "[COMPANY_1]**"),
+        ("**Acme** Corp", "**[COMPANY_1]"),
+        ("Ac**me** Corp", "[COMPANY_1]"),
+        ("Acme_Corp", "[COMPANY_1]"),
+        ("Acme**_Corp_**", "[COMPANY_1]_**"),
+        ("> Acme\n> Corp", "> [COMPANY_1]"),
+        ("Acme\ufe0f Corp", "[COMPANY_1]"),
+        ("Ac\u034fme\u3164Corp", "[COMPANY_1]"),
+        ("Acme \u03f9orp", "[COMPANY_1]"),
+        ("\u1d00cme Corp", "[COMPANY_1]"),
+        ("\u24b6cme Corp", "[COMPANY_1]"),
+        ("john@**zeta**.example", "[EMAIL_1]"),
+        ("john@zeta.example.2 more", "[EMAIL_1].2 more"),
+        ("+1 **555** 010 1234", "[PHONE_1]"),
+        ("**2,000,000** USD", "**[AMOUNT_1]"),
+        ("2,000,000 **USD**", "[AMOUNT_1]**"),
+        ("*2 million* euros", "*[AMOUNT_1]"),
+        ("**[COMPANY_1]** Acme **Corp**", "**[COMPANY_1]** [COMPANY_2]**"),
+    ],
+)
+def test_formatting_inside_a_value_does_not_hide_it(text: str, expected: str) -> None:
+    terms = (CompanyTerm(value="Acme Corp", kind=ValueKind.COMPANY),)
+    masked = engine.mask(text, terms)
+    assert masked.text == expected
+    assert engine.find_leaks(text, engine.mask("", ()), terms)
+    assert engine.find_leaks(masked.text, masked, terms) == []
+    assert engine.restore(masked.text, masked, masked.text).text == text
+
+
+def test_every_long_secret_is_reported_and_hidden_in_any_order() -> None:
+    long = "x9" * 550
+    masked = engine.mask(f"password: winter-moon\npassword: {long}", ())
+    leaks = engine.find_leaks(f"winter-moon and {long}", masked, ())
+    assert [(leak.start, leak.end) for leak in leaks] == [(0, 11), (16, 16 + len(long))]
+
+    tokens = [f"{number}Zq" + "k" * 1100 for number in range(4)]
+    text = "\n".join(f"password: {token}" for token in tokens) + "\nStill here. "
+    masked = engine.mask(text + " ".join(reversed(tokens)), ())
+    assert masked.text.endswith("Still here. [SECRET_4] [SECRET_3] [SECRET_2] [SECRET_1]")
+
+
+@pytest.mark.parametrize(
+    "repeated", ["1,", ".1", "12,345.67,", "api key \u201c", "api key \u00ab", "a**b", "\n> "]
+)
+def test_repeated_text_takes_no_long_time(repeated: str) -> None:
+    text = repeated * (200_000 // len(repeated))
+    start = perf_counter()
+    engine.mask(text, TERMS)
+    assert perf_counter() - start < 5
+
+
 def test_each_address_in_a_pair_is_hidden() -> None:
     masked = engine.mask("jane@zeta.example/john@zeta.example", ())
     assert masked.text == "[EMAIL_1]/[EMAIL_2]"
@@ -319,6 +397,8 @@ def test_known_secret_cannot_be_exposed_as_a_company_term_or_restored() -> None:
         ("_Password:_ ", "winter-moon", ""),
         ("| Password | ", "winter-moon", " |"),
         ("Password\uff1a", "winter-moon", ""),
+        ("p\u0430ssword: ", "winter-moon", ""),
+        ("password: ", "winter\u2800moon", ""),
         ("password := ", "winter-moon", ""),
         ("'password' => '", "winter-moon", "'"),
         ('config["password"] = "', "winter moon", '"'),
@@ -363,12 +443,23 @@ def test_detects_new_secrets_on_both_paths(before: str, value: str, after: str) 
         "Version 1.2.3 of 2024, page 12-14",
         "2024-01-15 12:30",
         "all 5 items, try 3 times, top 10",
+        "PHP 8.2 upgrade, CVE-2024-12345, COP26, SDG 13",
+        "in 2019 AMD launched the AMD 7800 CPU",
+        "Revenue by year: 2019 2020 2021 2022",
+        "| Key | T-shirt |",
+        "max_tokens=500",
+        "2*3*4*5*6*7*8*9 and 12 * 345 * 678",
         'passphrase: "[SECRET_1]"',
     ],
 )
 def test_secret_rules_leave_prose_and_placeholders_alone(text: str) -> None:
     assert engine.mask(text, ()).text == text
     assert engine.find_leaks(text, engine.mask("", ()), ()) == []
+
+
+def test_a_hidden_secret_matches_with_look_alike_letters() -> None:
+    masked = engine.mask("password: winter-moon", ())
+    assert len(engine.find_leaks("w\u0456nter-moon", masked, ())) == 1
 
 
 def test_hidden_secret_matches_with_inserted_invisible_characters() -> None:

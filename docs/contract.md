@@ -152,9 +152,15 @@ All of these stay inside the vault. Only the counts in the receipt leave it.
   keeps its own placeholder and the rest of the match gets another. Other overlapping matches are
   hidden together, as the kind of the longest one.
 - Company terms and hidden values other than secrets ignore upper and lower case, treat any run of
-  whitespace as one space, and do not match inside a longer word. An underscore is formatting,
-  not part of a word. This holds for masking and for the leak check.
-- Masking and the leak check read full-width, bold and look-alike letters as the plain ones.
+  whitespace as one space, and do not match inside a longer word. This holds for
+  masking and for the leak check.
+- Masking and the leak check skip Markdown marks and invisible characters inside names, amounts,
+  addresses and phone numbers, so `Acme **Corp**` is found. An underscore between letters counts as
+  a space. HTML tags and links are not skipped.
+- They also read full-width, bold, circled and small capital letters, and the common Cyrillic and
+  Greek look-alikes, as the plain ones. Other look-alikes are not known.
+- Currency codes that often mean something else, such as `PHP`, count only beside a number that
+  looks like money.
 - A hidden secret counts as a leak wherever it appears, even inside a longer word. One of three
   characters or fewer counts only as a whole word.
 - A restored answer stops growing at 10 million characters. Later placeholders stay as written.

@@ -9,7 +9,7 @@ from unicodedata import category, normalize
 
 from contracts import ValueKind
 from vault.engine._matches import Match, whole_word
-from vault.engine._normalization import normalize_visible
+from vault.engine._normalization import WithoutMarkdown, normalize_visible
 from vault.interfaces import Reason
 
 _SPACE = re.compile(r"\s+")
@@ -19,9 +19,26 @@ _SHORT_SECRET = 4
 _LOOKALIKES = str.maketrans(
     "\u0430\u0432\u0435\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445"
     "\u0455\u0456\u0458\u04bb\u0501\u051b\u051d"
-    "\u03b1\u03b2\u03b5\u03b6\u03b7\u03b9\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u0131",
-    "abekmhopctyxsijhdqwabezhikmnoptyxi",
+    "\u03b1\u03b2\u03b5\u03b6\u03b7\u03b9\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u0131"
+    "\u03f2\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274"
+    "\u1d0f\u1d18\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21\u028f\u1d22",
+    "abekmhopctyxsijhdqwabezhikmnoptyxicabcdefghijklmnoprstuvwyz",
 )
+# The same letters without case folding, for secrets, where case matters.
+_CASED_LOOKALIKES = {
+    ord(form): plain
+    for letter, latin in _LOOKALIKES.items()
+    for form, plain in (
+        (chr(letter), chr(latin)),
+        (chr(letter).upper(), chr(latin).upper()),
+    )
+    if len(form) == 1 and not form.isascii()
+}
+
+
+def plain_letters(text: str) -> str:
+    """The text with its look-alike letters as Latin ones. Its length stays the same."""
+    return text if text.isascii() else text.translate(_CASED_LOOKALIKES)
 
 
 def _fold(text: str) -> str:
@@ -30,7 +47,9 @@ def _fold(text: str) -> str:
 
 def value_key(value: str, kind: ValueKind) -> str:
     value = normalize_visible(value)
-    return value if kind == ValueKind.SECRET else _fold(" ".join(value.split()))
+    if kind == ValueKind.SECRET:
+        return plain_letters(value)
+    return _fold(" ".join(WithoutMarkdown(value).text.split()))
 
 
 @dataclass(slots=True)
@@ -96,68 +115,89 @@ class Literals:
             literals = self._exact if kind == ValueKind.SECRET else self._folded
             literals.setdefault(key, {}).setdefault(kind, reason)
 
-    def find(self, text: str) -> Iterator[Match]:
-        if not (self._exact or self._folded):
+    def names(self, text: str) -> Iterator[Match]:
+        """Every listed or hidden value in the text, except secrets."""
+        if not self._folded:
             return
         text = normalize_visible(text)
-        yield from self._find_secrets(text)
-        if self._folded:
-            folded, offsets = _fold_document(text)
+        folded, offsets = _fold_document(text)
 
-            def original(start: int, end: int) -> tuple[int, int] | None:
-                return (start, end) if offsets is None else offsets.span(start, end)
+        def original(start: int, end: int) -> tuple[int, int] | None:
+            return (start, end) if offsets is None else offsets.span(start, end)
 
-            def accept(start: int, end: int) -> bool:
-                span = original(start, end)
-                return span is not None and whole_word(text, *span)
+        def accept(start: int, end: int) -> bool:
+            span = original(start, end)
+            return span is not None and whole_word(text, *span)
 
-            for start, end, labels in _occurrences(folded, self._folded, accept):
+        for found in _occurrences(folded, self._folded, accept):
+            for start, end, labels in found:
                 if span := original(start, end):
                     for kind, reason in labels.items():
                         yield Match(*span, kind, reason)
 
-    def _find_secrets(self, text: str) -> Iterator[Match]:
+    def secrets(self, text: str) -> Iterator[Match]:
+        if not self._exact:
+            return
+        text = plain_letters(normalize_visible(text))
+
         def accept(start: int, end: int) -> bool:
             return end - start >= _SHORT_SECRET or (
                 any(map(str.isalnum, text[start:end])) and whole_word(text, start, end)
             )
 
         # Join overlaps at once: a hostile document can hold one at every character.
-        joined: Match | None = None
-        for start, end, labels in _occurrences(text, self._exact, accept):
-            if joined is not None and start < joined.end:
-                start = min(start, joined.start)
-            elif joined is not None:
+        for found in _occurrences(text, self._exact, accept):
+            joined: Match | None = None
+            for start, end, labels in found:
+                if joined is not None and start < joined.end:
+                    start = min(start, joined.start)
+                elif joined is not None:
+                    yield joined
+                joined = Match(start, end, ValueKind.SECRET, labels[ValueKind.SECRET])
+            if joined is not None:
                 yield joined
-            joined = Match(start, end, ValueKind.SECRET, labels[ValueKind.SECRET])
-        if joined is not None:
-            yield joined
+
+
+type _Labels = Mapping[ValueKind, Reason]
 
 
 def _occurrences(
     text: str,
-    literals: Mapping[str, Mapping[ValueKind, Reason]],
+    literals: Mapping[str, _Labels],
     accept: Callable[[int, int], bool],
-) -> Iterator[tuple[int, int, Mapping[ValueKind, Reason]]]:
-    """The accepted occurrences, and of those that end together only the longest."""
-    small: dict[str, Mapping[ValueKind, Reason]] = {}
+) -> Iterator[Iterator[tuple[int, int, _Labels]]]:
+    """The accepted occurrences, in groups that are each in reading order."""
+    small: dict[str, _Labels] = {}
     for word, labels in literals.items():
         # str.find avoids building a huge trie for values such as private key blocks.
-        if len(word) > 1024:
-            for start in _long_occurrences(text, word):
-                if accept(start, start + len(word)):
-                    yield start, start + len(word), labels
-        elif len(literals) == 1:
-            start = text.find(word)
-            while start != -1:
-                if accept(start, start + len(word)):
-                    yield start, start + len(word), labels
-                start = text.find(word, start + 1)
+        if len(word) > 1024 or len(literals) == 1:
+            yield _occurrences_of(text, word, labels, accept)
         else:
             small[word] = labels
-    if not small:
-        return
+    if small:
+        yield _small_occurrences(text, small, accept)
 
+
+def _occurrences_of(
+    text: str, word: str, labels: _Labels, accept: Callable[[int, int], bool]
+) -> Iterator[tuple[int, int, _Labels]]:
+    starts = _long_occurrences(text, word) if len(word) > 1024 else _short_occurrences(text, word)
+    for start in starts:
+        if accept(start, start + len(word)):
+            yield start, start + len(word), labels
+
+
+def _short_occurrences(text: str, word: str) -> Iterator[int]:
+    start = text.find(word)
+    while start != -1:
+        yield start
+        start = text.find(word, start + 1)
+
+
+def _small_occurrences(
+    text: str, small: Mapping[str, _Labels], accept: Callable[[int, int], bool]
+) -> Iterator[tuple[int, int, _Labels]]:
+    """Of the occurrences that end together, only the longest."""
     # Aho-Corasick finds overlapping literals without rescanning the text for every value.
     nodes = [_Node()]
     for word, labels in small.items():

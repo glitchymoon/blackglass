@@ -3,10 +3,10 @@ from collections.abc import Iterable, Iterator, Sequence
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
-from vault.engine._literals import Literals
+from vault.engine._literals import Literals, plain_letters
 from vault.engine._mask import cover_leaks, cover_remainder, render
 from vault.engine._matches import Match, Placeholders, select
-from vault.engine._normalization import VisibleText
+from vault.engine._normalization import VisibleText, WithoutMarkdown
 from vault.engine._patterns import personal_data, secrets
 from vault.interfaces import Finding, Leak, MaskedDocument, Reason, RestoredAnswer
 
@@ -28,6 +28,16 @@ def _in_original(visible: VisibleText, matches: Iterable[Match]) -> Iterator[Mat
             previous = end
 
 
+def _other_values(text: str, literals: Literals) -> Iterator[Match]:
+    """Names, amounts, addresses and numbers, also where formatting splits them."""
+    yield from literals.names(text)
+    yield from personal_data(text)
+    plain = WithoutMarkdown(text)
+    if plain.changed:
+        for match in chain(literals.names(plain.text), personal_data(plain.text)):
+            yield Match(*plain.span(match.start, match.end), match.kind, match.reason)
+
+
 class MaskingEngine:
     def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
         visible = VisibleText(text)
@@ -36,13 +46,18 @@ class MaskingEngine:
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         # A password detected at its label is also sensitive at unlabelled occurrences.
-        secret_matches = select(visible.text, placeholders, secrets(visible.text))
+        labelled = secrets(plain_letters(visible.text))
+        secret_matches = select(visible.text, placeholders, labelled)
         for match in secret_matches:
             literals.add(visible.text[match.start : match.end], ValueKind.SECRET, match.reason)
         detected = select(
             visible.text,
             placeholders,
-            chain(secret_matches, literals.find(visible.text), personal_data(visible.text)),
+            chain(
+                secret_matches,
+                literals.secrets(visible.text),
+                _other_values(visible.text, literals),
+            ),
         )
         matches = list(_in_original(visible, detected))
         if not matches:
@@ -71,7 +86,9 @@ class MaskingEngine:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         visible = VisibleText(text)
         matches = chain(
-            literals.find(visible.text), secrets(visible.text), personal_data(visible.text)
+            literals.secrets(visible.text),
+            secrets(plain_letters(visible.text)),
+            _other_values(visible.text, literals),
         )
         return [
             Leak(match.start, match.end, match.reason, match.kind)
