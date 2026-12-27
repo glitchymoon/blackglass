@@ -9,7 +9,7 @@ import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vault.interfaces import Reason
 
@@ -49,12 +49,18 @@ _REMINDER = (
 )
 
 
+# Pydantic otherwise keeps short strings, such as quotes, for as long as the process runs.
+_FORGET = ConfigDict(cache_strings=False)
+
+
 class _Clue(BaseModel):
     quote: str
     reason: Literal[Reason.ONLY_ONE, Reason.UNUSUAL_DETAIL]
 
 
 class _Answer(BaseModel):
+    model_config = _FORGET
+
     clues: list[_Clue] = Field(max_length=10)
 
 
@@ -69,6 +75,8 @@ class _Choice(BaseModel):
 
 
 class _Response(BaseModel):
+    model_config = _FORGET
+
     choices: list[_Choice] = Field(min_length=1)
 
 

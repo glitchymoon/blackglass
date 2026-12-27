@@ -303,6 +303,18 @@ def test_spaces_and_tabs_around_a_header_value_are_fine() -> None:
     assert check(PLAIN, reply).used_model
 
 
+def test_a_parsed_quote_is_not_kept_for_the_next_answer() -> None:
+    async def ask() -> str:
+        async with serve(answers("Golden Kettle")) as server:
+            return (await ask_model(server.port, "model", PLAIN))[0][0]
+
+    first, second = asyncio.run(ask()), asyncio.run(ask())
+
+    # Pydantic would hand out the string it remembered.
+    assert first == second
+    assert first is not second
+
+
 def test_no_quote_from_the_document_stays_behind_in_a_pattern() -> None:
     check(PLAIN, answers("Golden Kettle"))
 
