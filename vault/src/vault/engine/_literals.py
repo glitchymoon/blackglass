@@ -49,7 +49,7 @@ def value_key(value: str, kind: ValueKind) -> str:
     value = normalize_visible(value)
     if kind == ValueKind.SECRET:
         return plain_letters(value)
-    return _fold(" ".join(WithoutMarkdown(value).text.split()))
+    return _fold(" ".join(WithoutMarkdown(value).text.replace("_", " ").split()))
 
 
 @dataclass(slots=True)
@@ -119,7 +119,7 @@ class Literals:
         """Every listed or hidden value in the text, except secrets."""
         if not self._folded:
             return
-        text = normalize_visible(text)
+        text = normalize_visible(text).replace("_", " ")
         folded, offsets = _fold_document(text)
 
         def original(start: int, end: int) -> tuple[int, int] | None:

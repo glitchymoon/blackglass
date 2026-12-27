@@ -18,13 +18,13 @@ class Match:
 
 # Thai, Lao, Burmese, Khmer, Japanese, Chinese and Korean attach words without a space, so
 # these letters never make another word longer.
-_UNSPACED = (
+UNSPACED = (
     "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff"
     "\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003ffff"
 )
-_UNSPACED_LETTER = re.compile(f"[{_UNSPACED}]")
+_UNSPACED_LETTER = re.compile(f"[{UNSPACED}]")
 # A letter or digit that makes a word longer. An underscore does not: `_name_` is formatting.
-WORD = rf"[^\W_{_UNSPACED}]"
+WORD = rf"[^\W_{UNSPACED}]"
 
 
 def in_word(character: str) -> bool:

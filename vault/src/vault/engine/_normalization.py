@@ -81,7 +81,7 @@ class VisibleText:
 
 
 # A run of Markdown marks, and the marks that start a quoted line.
-_MARKDOWN = re.compile(r"(?<=[\r\n])[^\S\r\n]*+(?:>[^\S\r\n]*+)++|[*_~`]++")
+_MARKDOWN = re.compile(r"(?<=[\r\n])[^\S\r\n]*+(?:>[^\S\r\n]*+)++|\\[*_~`.@+-]|[*_~`]++")
 
 
 class WithoutMarkdown:
@@ -115,8 +115,10 @@ def _shown(before: str, marks: str, after: str) -> str | None:
     """What a reader sees for these marks, or None if they are ordinary characters."""
     if ">" in marks:
         return ""
+    if marks[0] == "\\":
+        return marks[1]
     if before.isalnum() and after.isalnum():
-        if before.isdecimal() or after.isdecimal():
-            return None  # 2*3, 1_000 and [COMPANY_1]
-        return " " if "_" in marks else ""
+        if marks.strip("_") == "" or (before.isdecimal() and after.isdecimal()):
+            return None  # some_name, [COMPANY_1] and 2*3
+        return "_" if "_" in marks else ""
     return None if not before.strip() and not after.strip() else ""

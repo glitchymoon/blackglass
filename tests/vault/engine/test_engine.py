@@ -261,10 +261,31 @@ def test_company_names_match_as_a_reader_sees_them(text: str, expected: str) -> 
         ("INR 5,00,000 INR 6,00,000 INR 7,00,000", "[AMOUNT_1] [AMOUNT_2] [AMOUNT_3]"),
         ("Rs. 500 Rs. 600", "[AMOUNT_1] [AMOUNT_2]"),
         ("USD\n5,000,000\nUSD\n6,000,000", "[AMOUNT_1]\n[AMOUNT_2]"),
-        ("500 EUR 600 EUR", "[AMOUNT_1]"),
+        ("500 EUR 600 EUR", "[AMOUNT_1] [AMOUNT_2]"),
+        ("500 USD 600", "[AMOUNT_1] [AMOUNT_2]"),
         ("| USD | 2,000,000 |", "| [AMOUNT_1] |"),
-        ("| 2,000,000 | USD | 3,000,000 | USD |", "| [AMOUNT_1] |"),
+        ("| 2,000,000 | USD | 3,000,000 | USD |", "| [AMOUNT_1] | [AMOUNT_2] |"),
+        ("| 3 | USD 5 | USD 6 |", "| 3 | [AMOUNT_1] | [AMOUNT_2] |"),
         ("$(2,000,000)", "[AMOUNT_1]"),
+        ("P&L\tUSD 5,000,000\tUSD (6,000,000)", "P&L\t[AMOUNT_1]\t[AMOUNT_2]"),
+        ("EUR 5,200,000 EUR (1,300,000) EUR 900,000", "[AMOUNT_1] [AMOUNT_2] [AMOUNT_3]"),
+        ("USD (5,000,000) USD (6,000,000)", "[AMOUNT_1] [AMOUNT_2]"),
+        ("USD 5,000,000 USD : 6,000,000", "[AMOUNT_1] [AMOUNT_2]"),
+        ("USD 5,000,000 USD\n6,000,000", "[AMOUNT_1] [AMOUNT_2]"),
+        ("USD\n5,000,000\nUSD\n(6,000,000)", "[AMOUNT_1]\n[AMOUNT_2]"),
+        ("5,000,000 USD\n6,000,000 USD", "[AMOUNT_1]\n[AMOUNT_2]"),
+        ("(2,000,000) USD", "[AMOUNT_1]"),
+        ("between $5,000,000 and 6,000,000", "between [AMOUNT_1]"),
+        ("5 - $6", "[AMOUNT_1]"),
+        (
+            "a fee.12.50\u00a3 x5USD iPhone15 USD 999",
+            "a fee[AMOUNT_1] x[AMOUNT_2] iPhone15 [AMOUNT_3]",
+        ),
+        ("iPhone15 USD 999", "iPhone15 [AMOUNT_1]"),
+        ("Price (USD): 5,000 or 6,000 (EUR)", "Price [AMOUNT_1] or [AMOUNT_2]"),
+        ("clause 5 (USD 600)", "clause 5 ([AMOUNT_1])"),
+        ("Rs.5000, USD -(5,000), _EUR_5000_", "[AMOUNT_1], [AMOUNT_2], _[AMOUNT_3]_"),
+        ("$5,000 USD, USD5, 5USD", "[AMOUNT_1], [AMOUNT_2], [AMOUNT_3]"),
         ("$2,000,000 to 3,000,000", "[AMOUNT_1]"),
         ("2 million US dollars", "[AMOUNT_1]"),
         ("COP 5,000,000, then 5,000,000 COP", "[AMOUNT_1], then [AMOUNT_2]"),
@@ -297,11 +318,17 @@ def test_amounts_side_by_side_and_in_tables_are_all_hidden(text: str, expected: 
         ("**2,000,000** USD", "**[AMOUNT_1]"),
         ("2,000,000 **USD**", "[AMOUNT_1]**"),
         ("*2 million* euros", "*[AMOUNT_1]"),
+        ("$2**M**", "[AMOUNT_1]**"),
+        ("Acme\\_Corp", "[COMPANY_1]"),
+        ("john\\_smith@zeta.example", "[EMAIL_1]"),
+        ("Studio_54", "[COMPANY_1]"),
         ("**[COMPANY_1]** Acme **Corp**", "**[COMPANY_1]** [COMPANY_2]**"),
     ],
 )
 def test_formatting_inside_a_value_does_not_hide_it(text: str, expected: str) -> None:
-    terms = (CompanyTerm(value="Acme Corp", kind=ValueKind.COMPANY),)
+    terms = [
+        CompanyTerm(value=value, kind=ValueKind.COMPANY) for value in ("Acme Corp", "Studio 54")
+    ]
     masked = engine.mask(text, terms)
     assert masked.text == expected
     assert engine.find_leaks(text, engine.mask("", ()), terms)
@@ -322,12 +349,20 @@ def test_every_long_secret_is_reported_and_hidden_in_any_order() -> None:
 
 
 @pytest.mark.parametrize(
-    "repeated", ["1,", ".1", "12,345.67,", "api key \u201c", "api key \u00ab", "a**b", "\n> "]
+    "repeated",
+    ["1,", ".1", "12,345.67,", "api key \u201c", "api key \u00ab", "a**b", "\n> ", "key | \u201c"],
 )
 def test_repeated_text_takes_no_long_time(repeated: str) -> None:
     text = repeated * (200_000 // len(repeated))
     start = perf_counter()
     engine.mask(text, TERMS)
+    assert perf_counter() - start < 5
+
+
+def test_long_runs_after_a_label_or_currency_take_no_long_time() -> None:
+    start = perf_counter()
+    engine.mask("token is " + "." * 200_000 + "x", ())
+    engine.mask("USD" + " " * 200_000 + "1 " * 100_000, ())
     assert perf_counter() - start < 5
 
 
@@ -398,6 +433,19 @@ def test_known_secret_cannot_be_exposed_as_a_company_term_or_restored() -> None:
         ("| Password | ", "winter-moon", " |"),
         ("Password\uff1a", "winter-moon", ""),
         ("p\u0430ssword: ", "winter-moon", ""),
+        ("| Password: | ", "winter-moon", " |"),
+        ("| **Password:** | ", "winter-moon", " |"),
+        ("| PIN: | ", "4821", " |"),
+        ("> Password:\n> ", "winter-moon", ""),
+        ("password:\n- ", "winter-moon", ""),
+        ("password:\n  1. ", "winter-moon", ""),
+        ("password:\n```text\n", "winter-moon", "\n```"),
+        ("password: ```", "winter-moon", "```"),
+        ("PIN: ", "12.", " Next"),
+        ("PIN -> ", "4821", ""),
+        ("The password is: ", "winter-moon", ""),
+        ("passphrase:\n> ", "all the made-up words", "\nNext"),
+        ("db:\n  password: |\n    ", "winter-moon", "\n  user: x"),
         ("password: ", "winter\u2800moon", ""),
         ("password := ", "winter-moon", ""),
         ("'password' => '", "winter-moon", "'"),
@@ -448,6 +496,10 @@ def test_detects_new_secrets_on_both_paths(before: str, value: str, after: str) 
         "Revenue by year: 2019 2020 2021 2022",
         "| Key | T-shirt |",
         "max_tokens=500",
+        "primary_key=True, foreign_key=None",
+        "secrets: inherit",
+        "snake_case_1234567",
+        "| Password: |\n| next row |",
         "2*3*4*5*6*7*8*9 and 12 * 345 * 678",
         'passphrase: "[SECRET_1]"',
     ],

@@ -2,15 +2,13 @@ import re
 from collections.abc import Iterator
 
 from contracts import PLACEHOLDER_PATTERN, ValueKind
-from vault.engine._matches import WORD, Match, in_word
+from vault.engine._matches import UNSPACED, WORD, Match, in_word
 from vault.interfaces import Reason
 
 _LINE_BREAKS = r"\r\n\v\f\x85\u2028\u2029"
 _HORIZONTAL = rf"[^\S{_LINE_BREAKS}]"
 _NEXT_LINE = rf"{_HORIZONTAL}*+(?:\r\n|[{_LINE_BREAKS}]){_HORIZONTAL}*+"
 _MARKS = r"[*_~`]{0,3}+"
-# Between a currency and its number, also from one table cell to the next.
-_GAP = rf"{_HORIZONTAL}*+(?:\|{_HORIZONTAL}*+)?+"
 
 _SYMBOL = (
     r"(?:(?<![^\W\d_])[a-z]{1,3}\$|[$\u00a2-\u00a5\u058f\u060b\u09f3\u0e3f\u20a0-\u20cf\ufdfc])"
@@ -31,13 +29,12 @@ _UNCLEAR_CODE = (
     r"(?-i:AMD|ANG|BAM|BOB|BSD|CDF|COP|CVE|ERN|ETH|GEL|GIP|LAK|LSL|MAD|MMK|MOP|NAD|NIO|PEN|PHP|"
     r"RON|SAR|SDG|SOS|SSP|STN|TMT|TRY|WST)"
 )
-_CURRENCY_CODE = rf"(?:{_CLEAR_CODE}|{_UNCLEAR_CODE})"
 _CURRENCY_NAME = (
     rf"(?:(?:(?:US|U\.S\.|American|Canadian|Australian|Singapore|Hong{_HORIZONTAL}Kong)"
     rf"{_HORIZONTAL}++)?+dollars?|euros?|pounds?|rupees?|yen|yuan|francs?|pesos?|won|rubles?)"
 )
 _SIGN = r"[+-]"
-_UNSIGNED = rf"(?:\d++(?:[,.'\u2019_]\d++|{_HORIZONTAL}++\d{{3}}(?!\d))*+|[.,]\d++)"
+_UNSIGNED = rf"(?:(?:(?<!Rs)[.,])?\d++(?:[,.'\u2019_]\d++|{_HORIZONTAL}++\d{{3}}(?!\d))*+)"
 _MAGNITUDE = (
     rf"(?:(?:{_HORIZONTAL}*+|-)(?:thousands?|millions?|billions?|trillions?|crores?|lakhs?|lacs?|"
     rf"mn|mm|mln|mio|bn|bln|tn|trn|cr|[kmbt])(?![^\W\d_]))"
@@ -45,52 +42,39 @@ _MAGNITUDE = (
 _SOME = rf"{_UNSIGNED}{_MAGNITUDE}?+"
 _GROUPED = rf"(?:\d{{1,3}}(?:(?:[,.'\u2019_]|{_HORIZONTAL})\d{{3}})++(?!\d)|\d{{5}})"
 _MONEY = rf"(?:{_GROUPED}|\d{{2,}}+[.,]\d\d(?!\d)|\d++(?:[.,]\d++)?+{_MAGNITUDE})"
-_CODE_BEFORE = rf"(?:{_CLEAR_CODE}|{_UNCLEAR_CODE}(?=[:|\s]*+{_SIGN}?+{_MONEY}))"
-# A currency right before another number belongs to that one: "USD 5 USD 6".
-_NO_NUMBER = rf"(?![.:]?+{_GAP}{_SIGN}?+{_HORIZONTAL}*+[.,]?\d)"
-_ANY_CURRENCY = rf"(?:{_SYMBOL}|{_CURRENCY_CODE}{_HORIZONTAL}*+)"
+_RANGE_CURRENCY = rf"(?P<inside>{_SYMBOL}|{_CLEAR_CODE}{_HORIZONTAL}*+)?+"
 _RANGE = (
-    rf"(?:{_HORIZONTAL}*+-{_HORIZONTAL}*+{_ANY_CURRENCY}?+{_SOME}|"
-    rf"{_HORIZONTAL}++(?:to|and){_HORIZONTAL}++{_ANY_CURRENCY}?+{_UNSIGNED}{_MAGNITUDE}|"
-    rf"{_HORIZONTAL}++to{_HORIZONTAL}++{_ANY_CURRENCY}?+(?={_GROUPED}){_UNSIGNED})"
+    rf"(?:(?:{_HORIZONTAL}*+-{_HORIZONTAL}*+|{_HORIZONTAL}++(?:to|and){_HORIZONTAL}++"
+    rf"(?=(?:{_SYMBOL}|{_CLEAR_CODE}{_HORIZONTAL}*+)?+(?:{_GROUPED}|{_UNSIGNED}{_MAGNITUDE})))"
+    rf"{_RANGE_CURRENCY}{_SOME})"
 )
-_PREFIX_AMOUNT = re.compile(
-    rf"{_SIGN}?+(?:{_SYMBOL}|(?<!{WORD}){_CODE_BEFORE})"
-    rf"(?:{_HORIZONTAL}*+:)?+{_GAP}(?P<bracket>\()?+{_SIGN}?+{_SOME}{_RANGE}?+(?(bracket)\)?+)"
-    rf"(?:{_HORIZONTAL}*+(?:{_CLEAR_CODE}|{_CURRENCY_NAME})(?!{WORD}){_NO_NUMBER})?+",
-    re.I,
-)
-_NUMBER = re.compile(rf"(?<!{WORD}){_SIGN}?+{_SOME}{_RANGE}?+", re.I)
-_SUFFIX_CURRENCY = re.compile(
-    rf"{_SYMBOL}|{_HORIZONTAL}++{_SYMBOL}(?!\d)|"
-    rf"{_HORIZONTAL}*+(?:(?P<unclear>{_UNCLEAR_CODE})|{_CLEAR_CODE}|{_CURRENCY_NAME})(?!{WORD})|"
-    rf"{_HORIZONTAL}*+\|{_HORIZONTAL}*+(?:{_SYMBOL}|{_CLEAR_CODE}(?!{WORD}))"
-    rf"(?!:?{_HORIZONTAL}*+{_SIGN}?\d)",
+_NUMBER = re.compile(rf"{_SIGN}?+{_SOME}{_RANGE}?+", re.I)
+_LETTER = rf"[^\W\d_{UNSPACED}]"
+_CURRENCY = re.compile(
+    rf"(?P<symbol>{_SYMBOL})|(?<!{_LETTER})"
+    rf"(?:(?P<unclear>{_UNCLEAR_CODE})|{_CLEAR_CODE}|(?P<name>{_CURRENCY_NAME}))(?!{_LETTER})",
     re.I,
 )
 _LOOKS_LIKE_MONEY = re.compile(rf"{_SIGN}?+{_MONEY}", re.I)
-_BEFORE_NUMBER = re.compile(_NO_NUMBER, re.I)
-# Across a line break, only a number that looks like money counts: "USD\n2,000,000".
-_LARGE = rf"(?=\d++[,.'\u2019]\d|\d{{4}}|\d++{_MAGNITUDE})"
-_LARGE_NUMBER = re.compile(rf"{_SIGN}?+{_LARGE}", re.I)
-_AMOUNT_BELOW = re.compile(
-    rf"(?<!\d)(?<!\d\s)(?:{_SYMBOL}|(?<!{WORD}){_CODE_BEFORE}):?+{_NEXT_LINE}"
-    rf"{_SIGN}?+{_LARGE}{_SOME}",
-    re.I,
+_LARGE = re.compile(rf"{_SIGN}?+(?:\d++[,.'\u2019]\d|\d{{4}}|\d++{_MAGNITUDE})", re.I)
+# What can stand between a currency and its number, also from one table cell or line to the next.
+_GAP_BEFORE = re.compile(
+    rf"(?P<closed>\))?+{_HORIZONTAL}*+(?P<colon>:{_HORIZONTAL}*+)?+"
+    rf"(?:(?P<cell>\|{_HORIZONTAL}*+)|(?P<line>{_NEXT_LINE}))?+_{{0,3}}+(?P<bracket>{_SIGN}?+\({_HORIZONTAL}*+)?+"
 )
-_CURRENCY_BELOW = re.compile(
-    rf"{_NEXT_LINE}"
-    rf"(?:{_SYMBOL}|(?:(?P<unclear>{_UNCLEAR_CODE})|{_CLEAR_CODE}|{_CURRENCY_NAME})(?!{WORD}))"
-    rf"(?!:?(?:{_NEXT_LINE}|{_HORIZONTAL}*+){_SIGN}?\d)",
-    re.I,
+_GAP_AFTER = re.compile(
+    rf"(?P<bracket>\))?+{_HORIZONTAL}*+(?:(?P<cell>\|{_HORIZONTAL}*+)|(?P<line>{_NEXT_LINE}))?+(?P<open>\()?+"
 )
+_SPACE_AFTER = re.compile(rf"{_HORIZONTAL}*+")
+_BEFORE_NUMBER = re.compile(rf"[\s.:|]*+\(?+\s*+{_SIGN}?+\s*+[.,]?\d")
+_BESIDE_NUMBER = re.compile(rf":?{_HORIZONTAL}*+\(?+{_SIGN}?+\d")
 
 _EMAIL_DOMAIN = re.compile(r"@[\w-]++(?:\.[\w-]++)++")
 _EMAIL_SYMBOLS = frozenset(".!#$%&'*+/=?^_~-")
 _TWO_LETTERS = re.compile(r"[^\W\d_]{2}")
 _SEPARATOR = rf"(?:{_HORIZONTAL}*+[-.]{_HORIZONTAL}*+|{_HORIZONTAL}++)"
 _PHONE = re.compile(
-    rf"(?<!{WORD})(?<!\+)(?<!\d-)(?<!CVE-)(?:"
+    rf"(?<!{WORD})(?<!\+)(?<!\d-)(?<!CVE-)(?<![^\W_]_)(?:"
     rf"(?:\+\d{{1,3}}{_SEPARATOR}?)?"
     rf"(?:\(\d{{1,5}}\){_SEPARATOR}?|\d{{1,12}}{_SEPARATOR})"
     rf"(?:\(\d{{1,5}}\){_SEPARATOR}?|\d{{2,12}}{_SEPARATOR})*"
@@ -125,7 +109,7 @@ _ASSIGNMENT = re.compile(
     rf"(?:client{_LABEL_SEP})?secrets?|(?:access{_LABEL_SEP}|refresh{_LABEL_SEP})?tokens?|key))"
     rf"(?!{WORD})[{_CLOSING_QUOTES}]?\]?{_MARKS}(?:"
     rf"(?P<strong>{_HORIZONTAL}*+(?:\([^(){_LINE_BREAKS}]*+\){_HORIZONTAL}*+)?{_MARKS}"
-    rf"(?::=|={{1,3}}>?|::?|\u2192)(?:[*_~`]{{1,3}}+(?=\s))?+)|"
+    rf"(?:(?<={_HORIZONTAL})is{_HORIZONTAL}*+)?+(?::=|={{1,3}}>?|-{{1,2}}>|::?|\u2192)(?:[*_~`]{{1,3}}+(?=\s))?+)|"
     rf"(?P<weak>{_HORIZONTAL}++(?:is|-|\|)(?={_HORIZONTAL}))|"
     rf"(?(api){_HORIZONTAL}++|(?!)))",
     re.I,
@@ -138,10 +122,20 @@ _SPACES = re.compile(r"\s++")
 _INLINE_SPACES = re.compile(rf"{_HORIZONTAL}++")
 _LINE = re.compile(rf"[^{_LINE_BREAKS}]++")
 _UNQUOTED = re.compile(r"\S++")
+# Table, quote, list and code block marks between a label and its value.
+_MARK = rf"[|>*+-]{_HORIZONTAL}++"
+_BLOCK = rf"(?:`{{3,}}+|~{{3,}}+)[\w+-]*+{_HORIZONTAL}*+[{_LINE_BREAKS}]\s*+"
+_STRUCTURE = re.compile(rf"(?:{_MARK}|{_BLOCK})*+")
+_STRUCTURE_BELOW = re.compile(rf"(?:{_MARK}|\d{{1,2}}[.)]{_HORIZONTAL}++|{_BLOCK})*+")
+_LINE_BREAK = re.compile(rf"[{_LINE_BREAKS}]")
+# An empty table cell, or in YAML a value on the next lines.
+_BAR_BELOW = re.compile(rf"[|>][+-]?+{_HORIZONTAL}*+(?:[{_LINE_BREAKS}]\s*+|\Z)")
+_LONG_QUOTE = re.compile(r"``++|\"{3,}+|'{3,}+")
+_NOT_A_SECRET = frozenset({"true", "false", "none", "null", "inherit"})
 _OPENING_MARKS = re.compile(rf"[*_~]{{1,3}}+(?=[{''.join(_QUOTES)}])")
 _FORMATTED = re.compile(r"([*_~]{1,3})(\S*[^\s*_~])\1[.,;:!?)\]}]*+")
 # One closing mark alone, as in "tiger*", may belong to the password.
-_PROSE_END = re.compile(r"(?:(?:\*\*|__|~~)[.,!?]*|[.,!?]+)\Z")
+_PROSE_END = re.compile(r"(?:(?:\*\*|__|~~)[.,!?]*|(?<![.,!?])[.,!?]+)\Z")
 _PLACEHOLDER_PUNCTUATION = re.compile(r"[.,;:!?)}\]\"'*_~|`]*+(?=\s|\Z)")
 _PRIVATE_KEY = re.compile(r"-----(BEGIN|END) ((?:(?!PRIVATE )[A-Z0-9]++ )*+PRIVATE KEY)-----")
 _TOKEN = re.compile(
@@ -170,11 +164,25 @@ def _assignments(text: str) -> Iterator[Match]:
         if start == len(text):
             return
 
+        # In a table, "Key" often heads something else.
+        needs_digit = not strong and (label["weak"] is None or _KEY_CELL.fullmatch(label[0]))
         if not strong:
             next_label = _ASSIGNMENT.match(text, start)
             if next_label is not None and next_label["strong"] is not None:
                 continue
 
+        if strong:
+            below = _LINE_BREAK.search(text, label.end(), start) is not None
+            structure = (_STRUCTURE_BELOW if below else _STRUCTURE).match(text, start)
+            if structure is not None:
+                start = structure.end()
+            if bar := _BAR_BELOW.match(text, start):
+                line_start = text.rfind("\n", 0, label.start()) + 1
+                if text.find("|", line_start, label.start()) != -1:
+                    continue
+                start = bar.end()
+            if start == len(text) or _LINE_BREAK.match(text, start):
+                continue
         if passphrase:
             line = _LINE.match(text, start)
             if line is not None:
@@ -187,6 +195,9 @@ def _assignments(text: str) -> Iterator[Match]:
         marks = _OPENING_MARKS.match(text, start)
         if marks is not None:
             start = marks.end()
+        long_quote = _LONG_QUOTE.match(text, start)
+        if long_quote is not None and long_quote.end() < len(text):
+            start = long_quote.end() - 1
         quoted = _QUOTED.get(text[start])
         if quoted is None:
             placeholder = PLACEHOLDER_PATTERN.match(text, start)
@@ -194,7 +205,7 @@ def _assignments(text: str) -> Iterator[Match]:
                 offset = placeholder.end()
                 continue
         else:
-            if not strong and label["weak"] is None and start < no_digit.get(text[start], 0):
+            if needs_digit and start < no_digit.get(text[start], 0):
                 offset = start + 1
                 continue
             start += 1
@@ -210,6 +221,8 @@ def _assignments(text: str) -> Iterator[Match]:
             formatted = _FORMATTED.fullmatch(text, start, end)
             if formatted is not None:
                 start, end = formatted.span(2)
+        if quoted is None and strong and text[start:end].casefold() in _NOT_A_SECRET:
+            continue
         if strong and _COUNT_LABEL.match(label[0]) and text[start:end].isdecimal():
             continue  # max_tokens=500
         if not strong:
@@ -220,14 +233,10 @@ def _assignments(text: str) -> Iterator[Match]:
                 candidate = _PROSE_END.sub("", candidate.lstrip("*_~"))
             if not any(map(str.isalnum, candidate)):
                 continue
-            if label["weak"] is None:
+            if needs_digit:
                 if not any(character.isdecimal() for character in candidate):
                     if quoted is not None:
                         no_digit[text[start - 1]] = end
-                    continue
-            elif _KEY_CELL.fullmatch(label[0]):
-                # In a table, "Key" often heads something else.
-                if not any(character.isdecimal() for character in candidate):
                     continue
             elif not any(
                 character.isdecimal() or not (character.isalnum() or character.isspace())
@@ -266,28 +275,95 @@ def personal_data(text: str) -> Iterator[Match]:
 
 
 def _amounts(text: str) -> Iterator[Match]:
-    prefixed = _PREFIX_AMOUNT.finditer(text)
-    current = next(prefixed, None)
+    """Every number with a currency beside it.
+
+    From left to right, a number takes the currency before it, or else the one after it. In
+    "5 USD 6" the 6 comes too late for either, but it is as likely to be the amount.
+    """
+    currencies = _CURRENCY.finditer(text)
+    upcoming = next(currencies, None)
+    previous: re.Match[str] | None = None
+    taken = -1  # where the last currency that has a number ends
     for number in _NUMBER.finditer(text):
-        while current is not None and current.end() <= number.start():
-            yield Match(*current.span(), ValueKind.AMOUNT, Reason.AMOUNT)
-            current = next(prefixed, None)
-        suffix = _SUFFIX_CURRENCY.match(text, number.end())
-        if suffix is None and _LARGE_NUMBER.match(text, number.start()):
-            suffix = _CURRENCY_BELOW.match(text, number.end())
-        if suffix is None or (
-            suffix["unclear"] and not _LOOKS_LIKE_MONEY.match(text, number.start())
+        while upcoming is not None and upcoming.start() < number.end():
+            if upcoming.start() < number.start():
+                previous = upcoming
+            upcoming = next(currencies, None)
+        # Only the first number after a currency can be its own.
+        currency, previous = previous, None
+        before = _currency_before(text, number, currency)
+        if before is not None and currency is not None and currency.end() != taken:
+            start, end = currency.start(), number.end()
+            taken = currency.end()
+            if before["closed"] and text.startswith("(", max(start - 1, 0)):
+                start -= 1
+            if start > 0 and text[start - 1] in "+-":
+                start -= 1
+            if before["bracket"] and text.startswith(")", end):
+                end += 1
+            if (
+                upcoming is not None
+                and not (upcoming["symbol"] or upcoming["unclear"])
+                and _SPACE_AFTER.fullmatch(text, end, upcoming.start())
+                and not _BEFORE_NUMBER.match(text, upcoming.end())
+            ):
+                end = taken = upcoming.end()  # "$5 USD"
+        elif upcoming is not None and (after := _currency_after(text, number, upcoming)):
+            start, end = number.start(), upcoming.end()
+            taken = end
+            if after["open"]:
+                end += 1
+            if after["bracket"] and text.startswith("(", max(start - 1, 0)):
+                start = max(start - 1, 0)
+        elif number["inside"] or (
+            before is not None and not any(before.group("closed", "colon", "cell", "line"))
         ):
+            start, end = number.span()
+        else:
             continue
-        # In "USD 5 USD 6", the 5 has its currency already.
-        has_currency = current is not None and current.start() < number.start()
-        if not has_currency or _BEFORE_NUMBER.match(text, suffix.end()):
-            yield Match(number.start(), suffix.end(), ValueKind.AMOUNT, Reason.AMOUNT)
-    while current is not None:
-        yield Match(*current.span(), ValueKind.AMOUNT, Reason.AMOUNT)
-        current = next(prefixed, None)
-    for amount in _AMOUNT_BELOW.finditer(text):
-        yield Match(*amount.span(), ValueKind.AMOUNT, Reason.AMOUNT)
+        yield Match(start, end, ValueKind.AMOUNT, Reason.AMOUNT)
+
+
+def _touches_word(text: str, number: re.Match[str]) -> bool:
+    start = number.start()
+    return start > 0 and text[start].isdecimal() and in_word(text[start - 1])
+
+
+def _currency_before(
+    text: str, number: re.Match[str], currency: re.Match[str] | None
+) -> re.Match[str] | None:
+    """The gap between a number and its currency before it, or None if that is not its own."""
+    if currency is None or currency["name"]:
+        return None
+    gap = _GAP_BEFORE.fullmatch(text, currency.end(), number.start())
+    if gap is None or (gap["line"] and not _LARGE.match(text, number.start())):
+        return None
+    if currency["unclear"] and not _LOOKS_LIKE_MONEY.match(text, number.start()):
+        return None
+    return gap
+
+
+def _currency_after(
+    text: str, number: re.Match[str], currency: re.Match[str]
+) -> re.Match[str] | None:
+    gap = _GAP_AFTER.fullmatch(text, number.end(), currency.start())
+    if gap is None:
+        return None
+    if currency["unclear"] and not _LOOKS_LIKE_MONEY.match(text, number.start()):
+        return None
+    # In "iPhone15 USD 999" the 15 is part of a name.
+    if (gap["line"] or (gap[0] and _touches_word(text, number))) and not _LARGE.match(
+        text, number.start()
+    ):
+        return None
+    # "Room 5 $10" and "| 3 | USD 10 |": the currency is that of the next number.
+    if (gap["cell"] or gap["line"]) and _BESIDE_NUMBER.match(text, currency.end()):
+        return None
+    if gap["open"] and not text.startswith(")", currency.end()):
+        return None
+    if currency["symbol"] and gap[0] and text[currency.end() : currency.end() + 1].isdecimal():
+        return None
+    return gap
 
 
 def _emails(text: str) -> Iterator[Match]:
