@@ -1,7 +1,7 @@
 # Blackglass: guide for Claude Code
 
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
-approved. This repository is an early scaffold: the apps only answer `GET /health`.
+approved. This is a hackathon prototype that has not run on Fly.io or Box yet.
 
 ## Layout
 
@@ -29,7 +29,7 @@ it is exactly what CI runs. `just --list` shows the rest.
 - Never log or return document text, secrets or the placeholder map outside the vault. This
   covers error responses, exception messages, URLs and telemetry.
 - Tickets must not reach logs: uvicorn's access log records query strings, and it logs unhandled
-  exceptions with their message. Fix both before adding the review page or `/ingest`.
+  exceptions with their message. The vault's `SealedResponses` handles both; keep it outermost.
 - No real client data anywhere: tests, demo files and examples use made-up samples only.
 - The vault makes no outbound network calls, except the local model on loopback and the isolation
   drill, which makes the two attempts in `docs/contract.md` and sends no session data. No HTTP clients, telemetry exporters or SDKs that

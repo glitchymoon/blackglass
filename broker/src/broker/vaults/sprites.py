@@ -10,6 +10,7 @@ from typing import Final, cast
 
 import httpx2
 
+from broker.tls import tls_context
 from broker.vaults.settings import VaultSettings
 
 PREFIX: Final = "bg-v-s-"
@@ -111,6 +112,7 @@ class Sprites:
     ) -> None:
         self._settings = settings
         self._transport = transport
+        self._tls = tls_context()
 
     async def fork(self, name: str) -> None:
         _vault_path(name)
@@ -238,6 +240,7 @@ class Sprites:
                         transport=self._transport,
                         follow_redirects=False,
                         trust_env=False,
+                        verify=self._tls,
                         timeout=seconds,
                         headers={
                             "Authorization": authorization,

@@ -36,7 +36,7 @@ def path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def store(path: Path) -> Iterator[SqliteReceiptStore]:
-    store = SqliteReceiptStore(path)
+    store = SqliteReceiptStore(path).open()
     yield store
     store.close()
 
@@ -57,16 +57,33 @@ def store(path: Path) -> Iterator[SqliteReceiptStore]:
     ids=["every field set", "every optional field empty"],
 )
 def test_a_receipt_survives_closing_and_reopening(path: Path, receipt: Receipt) -> None:
-    first: ReceiptStore = SqliteReceiptStore(path)
+    first: ReceiptStore = SqliteReceiptStore(path).open()
     asyncio.run(first.save(receipt))
     assert isinstance(first, SqliteReceiptStore)
     first.close()
 
-    second = SqliteReceiptStore(path)
+    second = SqliteReceiptStore(path).open()
     try:
         assert asyncio.run(second.get(receipt.session_id)) == receipt
     finally:
         second.close()
+
+
+def test_other_accounts_on_the_machine_cannot_read_the_file(
+    store: SqliteReceiptStore, path: Path
+) -> None:
+    asyncio.run(store.save(make_receipt()))
+
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_file_others_could_read_becomes_private(path: Path) -> None:
+    path.touch()
+    path.chmod(0o644)
+
+    SqliteReceiptStore(path).open().close()
+
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_an_unknown_session_has_no_receipt(store: SqliteReceiptStore) -> None:
@@ -158,7 +175,7 @@ def test_only_the_receipt_fields_are_stored(path: Path, store: SqliteReceiptStor
 
 
 def test_closing_twice_is_safe(path: Path) -> None:
-    store = SqliteReceiptStore(path)
+    store = SqliteReceiptStore(path).open()
 
     store.close()
     store.close()
@@ -166,7 +183,7 @@ def test_closing_twice_is_safe(path: Path) -> None:
 
 def test_closing_finishes_the_saves_already_made(path: Path) -> None:
     receipts = [make_receipt() for _ in range(20)]
-    store = SqliteReceiptStore(path)
+    store = SqliteReceiptStore(path).open()
 
     async def scenario() -> None:
         saves = [asyncio.create_task(store.save(receipt)) for receipt in receipts]
@@ -176,7 +193,7 @@ def test_closing_finishes_the_saves_already_made(path: Path) -> None:
 
     asyncio.run(scenario())
 
-    reopened = SqliteReceiptStore(path)
+    reopened = SqliteReceiptStore(path).open()
     try:
         assert all(asyncio.run(reopened.get(each.session_id)) == each for each in receipts)
     finally:
