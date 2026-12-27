@@ -16,48 +16,60 @@ class SqliteReceiptStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        # A single thread keeps SQLite off the event loop, and no later save can overtake another.
-        self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="receipts")
-        self._opened: sqlite3.Connection | None = None
+        self._opened: tuple[ThreadPoolExecutor, sqlite3.Connection] | None = None
 
     def open(self) -> Self:
-        """Open the file, and create it if it is new. Call this once, before any receipt."""
-        self._opened = sqlite3.connect(self._path, check_same_thread=False)
-        with self._opened:
-            self._opened.execute(
-                "CREATE TABLE IF NOT EXISTS receipts "
-                "(session_id TEXT PRIMARY KEY, receipt TEXT NOT NULL)"
-            )
+        """Open the file, and create it if it is new. A closed store can be opened again."""
+        connection = sqlite3.connect(self._path, check_same_thread=False)
+        try:
+            with connection:
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS receipts "
+                    "(session_id TEXT PRIMARY KEY, receipt TEXT NOT NULL)"
+                )
+        except BaseException:
+            connection.close()
+            raise
+        # A single thread keeps SQLite off the event loop, and no later save can overtake another.
+        thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="receipts")
+        self._opened = thread, connection
         return self
 
     async def save(self, receipt: Receipt) -> None:
         """Safe to call twice for one session; the later receipt wins."""
-        await asyncio.get_running_loop().run_in_executor(self._thread, self._save, receipt)
+        thread, connection = self._file()
+        await asyncio.get_running_loop().run_in_executor(thread, _save, connection, receipt)
 
     async def get(self, session_id: UUID) -> Receipt | None:
-        return await asyncio.get_running_loop().run_in_executor(self._thread, self._get, session_id)
+        thread, connection = self._file()
+        return await asyncio.get_running_loop().run_in_executor(
+            thread, _get, connection, session_id
+        )
 
     def close(self) -> None:
         """Finish the calls already made, then close the file. Safe to call twice."""
-        self._thread.shutdown()
-        if self._opened is not None:
-            self._opened.close()
+        if self._opened is None:
+            return
+        (thread, connection), self._opened = self._opened, None
+        thread.shutdown()
+        connection.close()
 
-    @property
-    def _connection(self) -> sqlite3.Connection:
+    def _file(self) -> tuple[ThreadPoolExecutor, sqlite3.Connection]:
         if self._opened is None:
             raise RuntimeError("the receipts file is not open")
         return self._opened
 
-    def _save(self, receipt: Receipt) -> None:
-        with self._connection:
-            self._connection.execute(
-                "INSERT OR REPLACE INTO receipts VALUES (?, ?)",
-                (str(receipt.session_id), receipt.model_dump_json()),
-            )
 
-    def _get(self, session_id: UUID) -> Receipt | None:
-        row = self._connection.execute(
-            "SELECT receipt FROM receipts WHERE session_id = ?", (str(session_id),)
-        ).fetchone()
-        return None if row is None else Receipt.model_validate_json(row[0])
+def _save(connection: sqlite3.Connection, receipt: Receipt) -> None:
+    with connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO receipts VALUES (?, ?)",
+            (str(receipt.session_id), receipt.model_dump_json()),
+        )
+
+
+def _get(connection: sqlite3.Connection, session_id: UUID) -> Receipt | None:
+    row = connection.execute(
+        "SELECT receipt FROM receipts WHERE session_id = ?", (str(session_id),)
+    ).fetchone()
+    return None if row is None else Receipt.model_validate_json(row[0])
