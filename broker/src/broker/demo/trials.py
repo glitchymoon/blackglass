@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from time import monotonic
 from typing import Final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -52,13 +52,14 @@ class Refusal(Enum):
 @dataclass
 class Trial:
     task: asyncio.Task[None] = field(init=False)
-    session_id: UUID | None = None
+    session_id: UUID = field(default_factory=uuid4)
+    opened: bool = False
     too_many_open: bool = False
 
     def stage(self, open_ids: set[UUID]) -> Stage:
         if not self.task.done():
-            return Stage.OPENING if self.session_id is None else Stage.OPEN
-        if self.session_id is None:
+            return Stage.OPEN if self.opened else Stage.OPENING
+        if not self.opened:
             return Stage.FAILED
         return Stage.ENDING if self.session_id in open_ids else Stage.ENDED
 
@@ -72,12 +73,14 @@ class Trials:
         service: SessionService,
         sessions: SessionStore,
         *,
+        holds_vault: Callable[[UUID], bool],
         home_url: str,
         clock: Callable[[], float] = monotonic,
     ) -> None:
         self._settings = settings
         self._service = service
         self._sessions = sessions
+        self._holds_vault = holds_vault
         self._limiter = GuessLimiter(_STARTS_PER_ADDRESS, clock)
         self._trials: dict[str, Trial] = {}
         self._answer = ""
@@ -113,11 +116,16 @@ class Trials:
         open_ids = await self._open_ids()
         # No await from here to the end, or two visitors could both take the last place.
         stages = {key: trial.stage(open_ids) for key, trial in self._trials.items()}
-        own = stages.get(person)
-        if own is Stage.ENDING:
+        returning = stages.get(person) in (Stage.OPENING, Stage.OPEN)
+        # A start that failed keeps its place too, until its vault is known to be gone.
+        finished = [
+            key
+            for key, stage in stages.items()
+            if stage in (Stage.ENDED, Stage.FAILED)
+            and not self._holds_vault(self._trials[key].session_id)
+        ]
+        if person in stages and not returning and person not in finished:
             return Refusal.STILL_ENDING
-        returning = own in (Stage.OPENING, Stage.OPEN)
-        finished = [key for key, stage in stages.items() if stage in (Stage.ENDED, Stage.FAILED)]
         if not returning and len(stages) - len(finished) >= self._settings.max_sessions:
             return Refusal.FULL
         if not (returning and logged_in) and not self._limiter.allow(address):
@@ -137,8 +145,10 @@ class Trials:
     async def _run(self, person: str, trial: Trial) -> None:
         try:
             async with asyncio.timeout(_MAX_SECONDS):
-                link = await self._service.request_document(person, self._settings.document, TASK)
-                trial.session_id = UUID(link.session_id)
+                await self._service.request_document(
+                    person, self._settings.document, TASK, session_id=trial.session_id
+                )
+                trial.opened = True
                 await self._answer_once_approved(person, trial.session_id)
         except ToolError as error:
             trial.too_many_open = str(error) == TOO_MANY

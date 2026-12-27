@@ -2,10 +2,11 @@ from importlib.resources import files
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
 
 from broker.interfaces import EmployeeLogin, ReceiptStore
+from broker.login.service import ask_visitor_to_log_in
 from broker.receipts.page import render
 
 _NO_STORE: Final = {"Cache-Control": "no-store"}
@@ -29,7 +30,7 @@ def receipts_router(store: ReceiptStore, login: EmployeeLogin) -> APIRouter:
         return Response(stylesheet, media_type="text/css", headers=_NO_STORE)
 
     async def show_receipt(
-        session_id: str, employee_id: Annotated[str, Depends(login.require)]
+        request: Request, session_id: str, employee_id: Annotated[str, Depends(login.require)]
     ) -> HTMLResponse:
         """Show the receipt of one session to the employee it names.
 
@@ -42,6 +43,7 @@ def receipts_router(store: ReceiptStore, login: EmployeeLogin) -> APIRouter:
             key = None
         receipt = None if key is None else await store.get(key)
         if receipt is None or receipt.employee_id != employee_id:
+            ask_visitor_to_log_in(request, employee_id)
             raise HTTPException(status.HTTP_404_NOT_FOUND, headers=_NO_STORE)
         return HTMLResponse(render(receipt), headers=_PAGE_HEADERS)
 

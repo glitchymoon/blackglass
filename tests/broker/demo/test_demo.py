@@ -5,11 +5,12 @@ import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
 import pytest
 from pydantic import ValidationError
-from tests.broker.login.standins import ALICE, BOB, employees, ticket_in
+from tests.broker.login.standins import ALICE, BOB, PASSWORDS, employees, ticket_in
 from tests.broker.mcp.harness import call, eventually, serve
 from tests.broker.mcp.test_real_parts import Stall
 from tests.broker.test_whole_broker import World, ai, browser
@@ -62,6 +63,11 @@ class Visitor:
     async def press(self, site: str = "same-origin") -> httpx2.Response:
         headers = {**self._headers(), "Sec-Fetch-Site": site}
         return self._keep(await self.client.post("/demo", headers=headers))
+
+    async def log_in(self, employee_id: str, next_path: str) -> httpx2.Response:
+        form = {"employee_id": employee_id, "password": PASSWORDS[employee_id], "next": next_path}
+        headers = {**self._headers(), "Sec-Fetch-Site": "same-origin"}
+        return self._keep(await self.client.post("/login", data=form, headers=headers))
 
     def _headers(self) -> dict[str, str]:
         return {"Cookie": "; ".join(f"{name}={value}" for name, value in self.cookies.items())}
@@ -280,14 +286,44 @@ def test_visitors_cannot_reach_each_other(monkeypatch: pytest.MonkeyPatch) -> No
             addresses = [await one.review(), await two.review()]
             assert addresses[0] != addresses[1]
             for path in (addresses[0], addresses[0].replace("sessions", "receipts")):
-                assert (await two.get(path)).status_code == 404
+                await sent_to_login(two, path)
             world.vaults[0].end(SessionStatus.REJECTED)
             world.vaults[1].end(SessionStatus.REJECTED)
             await eventually(lambda: not world.fly.records, seconds=10)
             receipt = addresses[0].replace("sessions", "receipts")
             assert (await one.get(receipt)).status_code == 200
             for path in (addresses[0], receipt):
-                assert (await two.get(path)).status_code == 404
+                await sent_to_login(two, path)
+            # What does not exist looks the same.
+            for path in (f"/sessions/{uuid4()}", f"/receipts/{uuid4()}"):
+                await sent_to_login(two, path)
+
+    play(story)
+
+
+async def sent_to_login(someone: Visitor, path: str) -> None:
+    response = await someone.get(path)
+    assert (response.status_code, response.headers["location"]) == (303, f"/login?next={path}")
+    assert response.json() == {"detail": "See Other"}
+    assert 'name="password"' in (await someone.get(response.headers["location"])).text
+
+
+def test_an_employee_can_log_in_after_trying_the_demo() -> None:
+    async def story(world: World, base: str) -> None:
+        async with visitor(base) as someone, ai(base, ALICE) as tool:
+            await someone.press()
+            own = await someone.review()
+            link = await call(tool, "request_document", description="contract", task="Sum up.")
+            address = f"/sessions/{link['session_id']}"
+            await sent_to_login(someone, address)
+            form = await someone.get("/login")
+            assert 'name="password"' in form.text
+            assert "visitor-" not in form.text
+
+            answer = await someone.log_in(ALICE, address)
+            assert (answer.status_code, answer.headers["location"]) == (303, address)
+            ticket_in((await someone.get(address)).text)
+            assert (await someone.get(own)).status_code == 404, "an employee is told so as before"
 
     play(story)
 
@@ -334,6 +370,43 @@ def test_a_sample_that_cannot_be_opened_frees_the_place() -> None:
             assert "could not be opened" in page.text
             world.source.document = document
             assert (await two.press()).status_code == 303
+            await two.review()
+
+    play(story)
+
+
+@pytest.mark.parametrize("how", ["slow", "refused"])
+def test_a_failed_start_keeps_the_place_until_its_vault_is_gone(how: str) -> None:
+    async def story(world: World, base: str) -> None:
+        many = 10**6
+        if how == "slow":
+            world.fly.delayed_deletes = many
+        else:
+            world.fly.failed_deletes = many
+        route = world.network.fault
+        assert route
+
+        async def fail(sent: httpx2.Request) -> httpx2.Response | None:
+            if sent.url.path == "/ingest":
+                return httpx2.Response(500)
+            return await route(sent)
+
+        world.network.fault = fail
+        async with visitor(base) as one, visitor(base) as two:
+            await one.press()
+            assert (await opened(one.get)).status_code == 503
+            assert len(world.fly.records) == 1
+            assert "Someone else is trying it" in (await two.press()).text
+            assert "being cleared away" in (await one.press()).text
+            assert world.fly.calls.count("fork") == 1
+
+            world.fly.delayed_deletes = world.fly.failed_deletes = 0
+            world.network.fault = route
+            await eventually(lambda: not world.fly.records, seconds=10)
+            response = await two.press()
+            while response.status_code != 303:
+                await asyncio.sleep(0.01)
+                response = await two.press()
             await two.review()
 
     play(story)

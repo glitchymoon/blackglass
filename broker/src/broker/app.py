@@ -74,7 +74,11 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     demo_settings = DemoSettings.model_validate({})
     trials = Trials(
-        demo_settings, connector.service, sessions, home_url=f"{mcp_settings.public_url}/"
+        demo_settings,
+        connector.service,
+        sessions,
+        holds_vault=services.manager.holds,
+        home_url=f"{mcp_settings.public_url}/",
     )
 
     @asynccontextmanager

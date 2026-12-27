@@ -15,6 +15,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from broker.interfaces import ReceiptStore, SessionStore, TicketSigner
+from broker.login.employees import is_visitor
 from broker.login.guesses import WINDOW_SECONDS
 from broker.login.hashing import MAX_PASSWORD_LENGTH
 from broker.login.pages import ASSETS, render, vault_origin
@@ -23,6 +24,7 @@ from broker.login.service import (
     SESSION_SECONDS,
     PasswordLogin,
     TooManyAttemptsError,
+    ask_visitor_to_log_in,
     safe_next,
 )
 
@@ -64,7 +66,8 @@ def _create_form_router(login: PasswordLogin) -> APIRouter:
         """Show the login form, or who is logged in."""
         next_path = safe_next(next_page)
         employee_id = login.current(request)
-        if employee_id is None:
+        # A visitor of the demo may be an employee who still has to log in.
+        if employee_id is None or is_visitor(employee_id):
             return render("login.html", next=next_path, problem=None)
         if next_path:
             return go_to(next_path)
@@ -144,7 +147,7 @@ def _create_session_router(
     login: PasswordLogin, signer: TicketSigner, sessions: SessionStore, receipts: ReceiptStore
 ) -> APIRouter:
     async def enter(
-        session_id: str, employee_id: Annotated[str, Depends(login.require)]
+        request: Request, session_id: str, employee_id: Annotated[str, Depends(login.require)]
     ) -> Response:
         """Send the employee on to the vault of this session, or to its receipt once it is over."""
         # Not a `UUID` parameter, because a malformed ID must look like any other unknown one.
@@ -163,6 +166,7 @@ def _create_session_router(
             )
         if receipt is not None and receipt.employee_id == employee_id:
             return go_to(f"/receipts/{wanted}")
+        ask_visitor_to_log_in(request, employee_id)
         return _not_found()
 
     router = APIRouter(prefix="/sessions", tags=["sessions"])

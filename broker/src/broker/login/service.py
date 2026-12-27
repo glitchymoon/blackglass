@@ -58,6 +58,30 @@ def safe_next(path: str) -> str | None:
             return None
 
 
+def _login_first(request: Request) -> HTTPException:
+    next_path = safe_next(request.url.path)
+    return HTTPException(
+        status.HTTP_303_SEE_OTHER,
+        headers={
+            "Location": f"/login?next={next_path}" if next_path else "/login",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def ask_visitor_to_log_in(request: Request, employee_id: str) -> None:
+    """Call this before refusing a page as not theirs.
+
+    A visitor of the demo may be an employee who then opened a link from their AI tool. The answer
+    is the same whether the page exists or not.
+
+    Raises:
+        HTTPException: This is a visitor. It leads to the login page.
+    """
+    if is_visitor(employee_id):
+        raise _login_first(request)
+
+
 class PasswordLogin:
     """Satisfies `EmployeeLogin`. The app needs exactly one: logins are kept in its memory."""
 
@@ -80,14 +104,7 @@ class PasswordLogin:
     async def require(self, request: Request) -> str:
         employee_id = self.current(request)
         if employee_id is None:
-            next_path = safe_next(request.url.path)
-            raise HTTPException(
-                status.HTTP_303_SEE_OTHER,
-                headers={
-                    "Location": f"/login?next={next_path}" if next_path else "/login",
-                    "Cache-Control": "no-store",
-                },
-            )
+            raise _login_first(request)
         return employee_id
 
     def employee_for_mcp_token(self, token: str) -> str | None:
