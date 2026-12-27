@@ -14,7 +14,7 @@ import pytest
 
 import demo
 from broker.app import create_app
-from broker.demo.trials import LABEL
+from broker.demo.trials import LABEL, UPLOAD_LABEL
 from tests.broker.demo.test_demo import visitor
 from tests.broker.login.standins import ALICE, PASSWORDS, TOKENS, employees, ticket_in
 from tests.broker.mcp.harness import call, eventually, serve
@@ -166,5 +166,57 @@ def test_a_visitor_tries_the_demo_page(
             assert receipt.status_code == 200
             assert "Finished" in receipt.text
             assert "Acme" not in receipt.text
+
+    asyncio.run(run())
+
+
+def test_a_visitor_tries_the_demo_page_with_their_own_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sprites: demo.LocalSprites
+) -> None:
+    monkeypatch.setenv("BROKER_DEMO_ENABLED", "true")
+    monkeypatch.setenv("BROKER_DEMO_UPLOAD_ENABLED", "true")
+    monkeypatch.setenv("BROKER_DEMO_ANSWER_FILE", str(samples.DEMO / "answer.txt"))
+    text = b"Mara Quill of Fable Works owes $4,321.\nMara Quill pays in May.\n"
+
+    async def run() -> None:
+        services, sprites = demo.local_services(tmp_path, {})
+        async with (
+            asyncio.timeout(60),
+            serve(create_app(services)) as base,
+            visitor(base) as someone,
+        ):
+            sent = await someone.upload(text, people="Mara Quill", companies="Fable Works")
+            assert sent.status_code == 303
+            address = await someone.review()
+            [vault] = sprites.vaults.values()
+            ticket = ticket_in((await someone.get(address)).text)
+            async with vault_browser(f"https://127.0.0.1:{vault.port}", ticket) as page:
+
+                async def form() -> Form:
+                    return Form((await page.get("/review")).text)
+
+                while not (review := await form()).text:  # noqa: ASYNC110 - it polls a page
+                    await asyncio.sleep(0.05)
+                masked = "[PERSON_1] of [COMPANY_1] owes [AMOUNT_1].\n[PERSON_1] pays in May."
+                assert review.text.strip() == masked
+
+                data = {"csrf": review.csrf, "text": masked}
+                assert (await page.post("/review/approve", data=data)).status_code == 303
+                answered = await form()
+                while UPLOAD_LABEL not in answered.all_text:
+                    await asyncio.sleep(0.05)
+                    answered = await form()
+                for line in ("Person: Mara Quill", "Company: Fable Works", "Amount: $4,321"):
+                    assert f"- {line}" in answered.all_text
+                finished = await page.post("/review/finish", data={"csrf": answered.csrf})
+                assert finished.status_code == 200
+
+            await eventually(lambda: not sprites.vaults, seconds=25)
+            assert vault.process
+            assert vault.process.poll() is not None
+            receipt = await someone.get(address.replace("sessions", "receipts"))
+            assert "Finished" in receipt.text
+            for hidden in ("Mara", "Fable", "4,321"):
+                assert hidden not in receipt.text
 
     asyncio.run(run())

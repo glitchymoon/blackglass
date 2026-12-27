@@ -11,7 +11,8 @@ run on Fly.io or Box yet, so do not use this with real data.
 Two services, deployed separately, sharing only an API contract:
 
 - **broker**: the endpoint the AI tool talks to. It handles login, fetches the file, and creates
-  and destroys vaults. It never opens document text.
+  and destroys vaults. It never opens document text, except to check that an upload to the demo
+  page is plain text.
 - **vault**: sealed, one per session. It masks sensitive values, shows the employee the exact
   text to approve, and restores the real names in the answer.
 
@@ -40,6 +41,13 @@ sample without a login or an AI tool. Each visitor gets an identity and a vault 
 approves the text as an employee does. No AI is connected: the answer comes from
 [demo/answer.txt](demo/answer.txt) and says so. One visitor at a time by default, because every
 visitor needs a running vault. The settings are in [.env.example](.env.example).
+
+With `BROKER_DEMO_UPLOAD_ENABLED=true` as well, visitors can also upload a `.txt` file of up to
+100 KB. The broker passes it from memory to a new vault and never stores it. The vault finds amounts,
+addresses, numbers and passwords by itself, but names only from a list, so the form has room for ten.
+The answer is a fixed template that names a few placeholders of the approved text. **Keep this off in deployment until the
+[Fly.io checks](docs/fly-checks.md) have proved that vaults are sealed.** `just demo` turns it on,
+because everything stays on your computer there.
 
 ## License
 

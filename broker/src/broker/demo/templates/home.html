@@ -18,11 +18,27 @@
 <li>Edit it if you like, then approve or reject it.</li>
 <li>See an answer with the real names back in place.</li>
 </ol>
-<p>Everything here is made up. No AI is connected either: the answer was written in advance.</p>
+<p>Everything in the sample is made up. No AI is connected either: the answer was written in advance.</p>
 {% if employee_id %}<p>You are logged in as <strong>{{ employee_id }}</strong>, so this will be a review of yours.</p>{% endif %}
 <form method="post" action="/demo">
 <button>Try it with a sample contract</button>
 </form>
+{% if upload_limit %}
+<h2>Or try it with your own text</h2>
+<p class="warning"><strong>This is a demo. Do not upload real confidential documents.</strong> Use made-up text only.</p>
+<form method="post" action="/demo/upload" enctype="multipart/form-data">
+<label for="document">Plain-text file</label>
+<input id="document" name="document" type="file" accept=".txt" required aria-describedby="document-note">
+<p class="note" id="document-note">One .txt file in UTF-8, up to {{ upload_limit }}.</p>
+<label for="people">People to hide (optional)</label>
+<textarea id="people" name="people" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+<label for="companies">Companies to hide (optional)</label>
+<textarea id="companies" name="companies" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+<p class="note" id="names-note">One name on each line, up to {{ max_names }} in all. Names are hidden only if you list them. Amounts, email addresses, phone numbers and passwords are looked for without a list.</p>
+<button>Upload and review</button>
+</form>
+<p class="note">Your text goes into a new vault, which is deleted when the review ends. No AI is connected: after you approve, you see an example answer made from a template.</p>
+{% endif %}
 {% endif %}
 <p class="note">Only a few people can try this at once. Please end with Finish or Reject: if you just leave, your place stays taken until the review expires, after about 30 minutes. Come back to this page for your receipt.</p>
 {% if not employee_id %}<p class="note">Do you work here? <a href="/login">Log in</a></p>{% endif %}

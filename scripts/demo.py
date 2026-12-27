@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from ipaddress import IPv4Address
@@ -47,6 +47,7 @@ DEMO: Final = ROOT / "demo"
 VAULT: Final = ROOT / "scripts" / "demo_vault.py"
 EMPLOYEE: Final = "employee-1"
 _STOP_SECONDS: Final = 5
+STOP_SIGNALS: Final = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def make_certificate(folder: Path) -> tuple[Path, Path]:
@@ -243,6 +244,20 @@ def hang_up(_number: int, _frame: FrameType | None) -> None:
     signal.raise_signal(signal.SIGTERM)
 
 
+class Server(uvicorn.Server):
+    """Start it with the stop signals blocked.
+
+    Before Uvicorn takes the signals over, one would raise `SystemExit` inside the event loop, which
+    can then hang instead of stopping. A blocked signal waits, and Uvicorn stops in order.
+    """
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        with super().capture_signals():
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+            yield
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="just demo", description=__doc__)
     parser.add_argument("--files", type=Path, help="use the .txt and .md files in this folder")
@@ -274,6 +289,8 @@ def main() -> None:
                 # Vaults share one host name here, so a second one would take the first's cookie.
                 "BROKER_MCP_MAX_SESSIONS_PER_EMPLOYEE": "1",
                 "BROKER_DEMO_ENABLED": str(has_page),
+                # Vaults are not sealed here, but nothing leaves this computer either.
+                "BROKER_DEMO_UPLOAD_ENABLED": str(has_page),
                 "BROKER_DEMO_ANSWER_FILE": str(DEMO / "answer.txt"),
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
@@ -281,7 +298,7 @@ def main() -> None:
         services, sprites = local_services(Path(folder), files)
         app = create_app(services)
         page = f"""
-Open {url} in Chrome and press the button. No login or AI tool is needed.
+Open {url} in Chrome and press a button. No login or AI tool is needed.
 
 Or use your own AI tool:
 """
@@ -300,14 +317,17 @@ This login works until you stop the demo with Ctrl-C.
             flush=True,
         )
         try:
-            # An AI tool keeps its connection open, so a stop must not wait for it.
-            uvicorn.run(
+            config = uvicorn.Config(
                 app,
                 host="127.0.0.1",
                 port=port,
                 log_level="warning",
+                # An AI tool keeps its connection open, so a stop must not wait for it.
                 timeout_graceful_shutdown=_STOP_SECONDS,
             )
+            signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+            with contextlib.suppress(KeyboardInterrupt):
+                Server(config).run()
         finally:
             # A second Ctrl-C skips the broker's own cleanup.
             for vault in sprites.vaults.values():

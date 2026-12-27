@@ -99,7 +99,9 @@ def create_app(services: Services | None = None) -> FastAPI:
     app.include_router(receipts_router(receipts, login))
     app.include_router(create_login_router(login, signer, sessions, receipts))
     app.include_router(
-        create_demo_router(trials, login) if demo_settings.enabled else home_without_demo
+        create_demo_router(trials, login, takes_uploads=demo_settings.upload_enabled)
+        if demo_settings.enabled
+        else home_without_demo
     )
     app.router.routes.append(connector.route)
     return app
