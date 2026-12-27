@@ -79,7 +79,7 @@ def make_receipt(
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[SqliteReceiptStore]:
-    store = SqliteReceiptStore(tmp_path / "receipts.db")
+    store = SqliteReceiptStore(tmp_path / "receipts.db").open()
     yield store
     store.close()
 
