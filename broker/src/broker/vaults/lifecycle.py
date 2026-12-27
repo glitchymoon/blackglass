@@ -368,8 +368,11 @@ class VaultWatcher:
         except Exception:
             _LOG.warning("Could not read a vault's status.")
             return None
-        # An older receipt must not deny an approval that the vault has since reported.
-        if seen := self._receipt_seen.get(session.session_id):
+        # An older receipt must not deny an approval that the vault has since reported. An expired
+        # vault does not say whether there was one, so the receipt then keeps what is known.
+        if status is not SessionStatus.EXPIRED and (
+            seen := self._receipt_seen.get(session.session_id)
+        ):
             self._receipt_seen[session.session_id] = seen.model_copy(update={"status": status})
         return status
 

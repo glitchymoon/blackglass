@@ -124,6 +124,26 @@ def test_the_age_limit_keeps_the_latest_receipt(unreadable: str) -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("known", [SessionStatus.IN_REVIEW, SessionStatus.APPROVED])
+def test_an_expired_vault_does_not_turn_an_old_receipt_into_a_denial(known: SessionStatus) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = SessionStatus.IN_REVIEW
+        await h.watcher.sweep()
+        h.vault.receipt_unavailable = True
+        for status in (known, SessionStatus.EXPIRED):
+            h.vault.status = status
+            await h.watcher.sweep()
+        h.clock.advance(10)
+        await h.watcher.sweep()
+        assert h.receipts.data[SID].status == known
+        assert not h.fly.records
+
+    asyncio.run(scenario())
+
+
 def test_a_vault_that_disappears_leaves_its_last_receipt() -> None:
     async def scenario() -> None:
         h = Harness()

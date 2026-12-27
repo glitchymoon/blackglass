@@ -48,8 +48,8 @@ NO_MATCH: Final = (
     "type or parties, or ask the employee which file they mean."
 )
 TOO_MANY_MISSES: Final = (
-    "Too many requests opened no session. Ask the employee for the file's exact title, and try "
-    "again in ten minutes."
+    "Too many requests opened no session, whether no file matched or something failed. Wait ten "
+    "minutes, then try again with the file's exact title from the employee."
 )
 TOO_MANY: Final = (
     "The employee has too many open sessions. Use one you already have, or ask the employee to "

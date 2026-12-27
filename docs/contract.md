@@ -22,6 +22,8 @@ vault all use the same ID. Part 4 owns that list.
 - `approval_url` is `<broker>/sessions/<session_id>`. It holds nothing secret: opening it needs
   the employee's own browser login, which the AI tool does not have.
 - `request_document` fails if there is no single clear match. It does not list file names.
+  A description with more than 12 words that a title lacks does not match that title. After ten
+  requests in ten minutes that opened no session, for any reason, it refuses that employee.
 - Once a vault is destroyed its session is gone, and the tools answer as if it never existed.
 - No tool ever returns original or restored text, a vault address, a vault token or a ticket.
 - For the demo, the connected folder holds only made-up files that every demo employee may read.
@@ -69,7 +71,9 @@ text and key checked.
   if that fails. Ten seconds after it first sees a final status, so the last page can load, it
   saves the receipt, destroys the vault, then removes the session. If the receipt cannot be read,
   it saves the last one it read, if any, and destroys the vault anyway. It also saves the last one
-  when a vault has disappeared. Such a receipt can be a few seconds behind the vault.
+  when a vault has disappeared. Such a receipt can be older than the vault's last state. It takes
+  a later status from `GET /release`, except `expired`, which does not say whether anything was
+  approved. If saving fails just as the vault goes, the receipt is lost.
 - Before the broker destroys a vault at the age limit, or because the broker itself is stopping,
   it saves the receipt with the status so far. If the broker crashes, those receipts are lost.
 - Start the broker with a short graceful stop, such as Uvicorn's `--timeout-graceful-shutdown 5`.
