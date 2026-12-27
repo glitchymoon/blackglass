@@ -1,0 +1,596 @@
+=== d01 | supply contract | Indian (Tamil, Gujarati)
+SUPPLY AGREEMENT
+
+This Agreement is made on 3 February 2025 between:
+
+(1) {C|KAVERI COLD CHAIN PRIVATE LIMITED}, a company registered in Chennai (the "Supplier"); and
+(2) {C|Mehta & Daughters Foods LLP}, whose principal office is at 41 Ring Road, Surat (the "Buyer").
+
+1. The Supplier shall deliver the Goods to the Buyer's warehouse within ten Business Days of each Purchase Order.
+2. The Supplier's representative is Mr {P|Senthilnathan Murugesan}. The Buyer's representative is Ms {P|Hetal Mehta}, or in her absence {P|K. V. Subbulakshmi}.
+3. Payment is due thirty days after receipt of a valid invoice. A grace period of five days applies.
+4. If {C|Kaveri} cannot meet a Delivery Date, Mr {P|Murugesan} must notify Ms {P|Mehta} in writing without delay.
+5. Neither party may assign this Agreement without prior written consent, save that {C|Mehta & Daughters} may assign its rights to {C|Tapi Retail Holdings Pvt Ltd}.
+
+Governing law: the laws of India. The courts at Chennai have exclusive jurisdiction.
+
+SIGNED for the Supplier:
+{P|SENTHILNATHAN MURUGESAN}
+Managing Director
+
+SIGNED for the Buyer:
+{P|HETAL MEHTA}
+Designated Partner
+
+Witness: {P|Dhruvit Panchal}, Accountant, Surat
+
+=== d02 | email thread | Nigerian (Igbo, Yoruba, Hausa)
+From: {P|Chidinma Okwuosa}
+To: {P|Babatunde Alakija}; {P|Halima Sani-Bello}
+Cc: {P|Okafor, J. K.}
+Subject: RE: Generator maintenance - Lekki site
+
+{P|Tunde},
+
+I have now spoken to {C|Zuma Rock Power Services}. They say the second generator was never on the contract, so the call-out on Friday will be charged at the full rate. {P|Halima} believes otherwise. Could you check the schedule that {P|J. K. Okafor} signed in March?
+
+I hope we can settle this before the board sees the figures.
+
+Regards,
+{P|Chidinma}
+
+-----Original Message-----
+From: {P|Halima Sani-Bello}
+Sent: Tuesday, 14:12
+To: {P|Chidinma Okwuosa}
+
+Dear {P|Chidinma},
+
+Both units are listed in Annex B. Mr {P|Okafor} told me so himself, and Engineer {P|Emeka} from {C|Zuma Rock} was in the room. If they insist on billing us, we should ask {C|Oyelaran, Pike & Co} to write to them. {P|Blessing} in Accounts has been told to hold the payment for now.
+
+Please treat this as confidential until Legal has had a look.
+
+Kind regards,
+{P|Halima Sani-Bello}
+Head of Facilities, {C|Palmgrove Assurance Plc}
+
+=== d03 | board paper | Ghanaian
+CONFIDENTIAL - BOARD PAPER 7
+Subject: Proposed purchase of a minority stake in {C|Adinkra Mobile Payments Ltd}
+
+Prepared by: {P|Nana Yaa Asantewaa Boakye}, Director of Strategy
+Sponsor: {P|Kwabena Ofori-Atta Mensima}
+
+1. Purpose
+The Board is asked to approve an investment of GHS 14 million for 18% of {C|Adinkra Mobile}.
+
+2. Background
+{C|Adinkra Mobile} was founded in Kumasi in 2017 by two sisters, {P|Efua} and {P|Akosua Tetteh-Quarshie}. Revenue grew by 31% last year. Its main rival, {C|Sankofa Pay}, has recently raised prices, and Management sees a window of opportunity.
+
+3. Risks
+(a) Licence renewal by the {?|Bank of Ghana} is due in September.
+(b) {P|Akosua Tetteh-Quarshie} holds the only key-person insurance policy.
+(c) Our auditors, {C|Dankwah Lamptey Partners}, have qualified their opinion on Working Capital.
+
+4. Conflicts of interest
+{P|Yaw Dankwah} declared that his brother is a partner at {C|Dankwah Lamptey}. He will leave the room for this item. Mrs {P|Boakye} has no interest to declare.
+
+5. Recommendation
+That the Board approve the investment, subject to Due Diligence, and authorise the Chair, Dr {P|Comfort Amponsah}, to sign the Term Sheet.
+
+=== d04 | chat export | Kenyan
+[08:02] {P|Wanjiru}: morning all. is {P|kip} on site yet
+[08:03] {P|Otieno}: not yet, matatu is stuck at Westlands
+[08:05] {P|Wanjiru}: ok. the auditor from {C|savanna ledger} is coming at 9 and nobody has printed anything
+[08:06] {P|Otieno}: {P|achieng} printed the stock sheets last night i think. ask {P|mark}
+[08:07] {P|Mark Kiprono}: I'll mark them up now. who has the stapler
+[08:09] {P|Wanjiru}: lol check {P|nyambura}'s desk
+[08:15] {P|Kip}: guys am here. the gate guard wants a letter from {C|Tausi Flowers} before he lets the truck in
+[08:16] {P|Wanjiru}: call Mrs {P|mutua}
+[08:20] {P|Otieno}: tried her. she says {C|tausi} sent it on Friday
+[08:31] {P|Mark Kiprono}: found it, it was in spam. forwarding to {P|Kip} now
+[08:32] {P|Kip}: received, thanks {P|mark}
+[08:33] {P|Wanjiru}: {P|kip} please also get the driver's id number, last time {C|Rift & Lake Hauliers} sent someone else
+[08:40] {P|Kip}: driver is {P|barasa wekesa}, truck ends 412K
+[08:41] {P|Wanjiru}: perfect. nobody tell the auditor about the freezer until i have spoken to him please
+
+=== d05 | dental referral letter | Ethiopian
+{C|Entoto Smiles Dental Practice}
+Referral Letter - Private and Confidential
+
+To: Dr {P|Tsegaye Woldemariam}, Consultant Oral Surgeon, {C|Blue Nile Specialist Clinic}
+
+Patient: {P|Hiwot Gebreselassie Tadesse}
+Date of birth: 11 May 1988
+
+Dear Dr {P|Tsegaye},
+
+Thank you for seeing {P|Hiwot}, who came to us with pain around the lower left wisdom tooth. She has had two courses of antibiotics since January. The radiograph shows the root lying close to the nerve, and I would prefer that the extraction be carried out in a specialist setting.
+
+Medical history: mild asthma; allergic to penicillin. She takes no regular medicines. Her husband, {P|Dawit}, will drive her home after the procedure.
+
+My colleague {P|Selamawit Bekele-Haile} has explained the risks, including temporary numbness of the lip. W/ro {P|Hiwot} has signed the Consent Form, a copy of which is attached together with the images.
+
+Her insurer is {C|Lalibela Mutual}. Please send the estimate to them directly and quote reference 77-1408.
+
+Yours sincerely,
+
+{P|ABEBA MEKONNEN}
+General Dental Practitioner
+For and on behalf of {C|Entoto Smiles}
+
+=== d06 | shipping instruction | Chinese
+SHIPPING INSTRUCTION / DRAFT BILL OF LADING
+
+Shipper: {C|Ningbo Brightwheel Bicycle Parts Co., Ltd.}
+Contact: {P|Zhao Meiling} (Ms), Export Department
+Consignee: {C|Harrow Vale Cycles Limited}, Felixstowe
+Notify Party: {C|Fong & Yip Forwarding (HK) Limited}, attn. {P|Yip Ka-Wai}
+
+Port of Loading: Ningbo
+Port of Discharge: Felixstowe
+Vessel: {?|MV Jade Horizon}, Voyage 118W
+
+Marks and Numbers: HVC / 1-240 / MADE IN CHINA
+Description of Goods: 240 cartons of aluminium pedals and chain guards
+Gross Weight: 3,120 kg
+Freight: Prepaid
+
+Remarks:
+1. {P|Meiling} confirms that the Packing List was corrected on 6 June after {P|Xu Guoqiang} at the factory found two cartons short.
+2. Original Bills to be released only to {P|Ouyang Lihua} or {P|Desmond Yip}, on sight of an identity document.
+3. {C|Brightwheel} will bear demurrage if documents reach {C|Fong & Yip} later than seven days before arrival.
+4. Any claim for damage to be sent to the surveyor, {C|Tidemark Marine Survey}, and copied to Mr {P|Xu}.
+
+Signed for the Shipper
+{P|ZHAO MEILING}
+
+=== d07 | incident report | Vietnamese
+WORKPLACE INCIDENT REPORT
+Report No. 2025-063
+Site: Binh Duong Finishing Hall, Line 4
+Employer: {C|Lotus Lane Furniture Joint Stock Company}
+
+Injured person: {P|Nguyễn Thị Bích Ngọc}, Spray Operator
+Reported by: {P|Trần Quốc Huy}, Shift Leader
+Witnesses: {P|Phạm Văn Lộc}; {P|Le Thi Hoa} (agency worker, {C|Swiftreed Staffing})
+
+What happened
+At about 10.40 pm Ms {P|Ngọc} slipped on lacquer that had leaked from a drum beside Booth 2. She put out her right hand and cut it on the edge of a trolley. {P|Huy} stopped the line and called the First Aider, {P|Đặng Minh}. The wound was cleaned and {P|Ngọc} was taken by taxi to hospital, where she received four stitches.
+
+Cause
+The drum had been moved by {P|Lộc} at the start of the shift. No drip tray was fitted. {P|Hoa} said she had seen the leak at 10 pm but did not know whom to tell, as {C|Swiftreed} had given her no induction.
+
+Actions
+- Drip trays for all drums: {P|Huy}, by Friday
+- Induction for agency staff: Human Resources
+- Letter to {C|Swiftreed Staffing}: Site Manager
+
+Signed: {P|TRẦN QUỐC HUY}
+
+=== d08 | HR grievance outcome | Korean
+STRICTLY PRIVATE
+
+Ms {P|Seo-yeon Baek}
+Unit 9, 22 Mapo Street
+
+12 November 2024
+
+Dear Ms {P|Baek},
+
+Outcome of your grievance
+
+I am writing further to the Grievance Hearing on 4 November, which I chaired. {P|Hwang Dong-hyun} attended as note taker and you were accompanied by your colleague {P|Min-ji Cho}.
+
+You complained that your line manager, Mr {P|Noh Jae-sung}, had changed your rota without notice on six occasions, and that he had described you as "difficult" in front of a client, {C|Hanbit Garden Hotels}.
+
+I interviewed Mr {P|Noh}, {P|Min-ji} and the client's events lead, {P|Kwon Ha-neul}. I find that:
+
+1. The rota was changed on five occasions without the notice required by the Staff Handbook. This part is upheld.
+2. {P|Ha-neul} did not recall the remark. {P|Min-ji} did. On balance I believe that it was made. This part is upheld in part.
+
+{P|Jae-sung} will attend Management Training and you will report to {P|Lydia Eom} from 1 December.
+
+You may appeal within ten working days by writing to the People Director.
+
+Yours sincerely,
+
+{P|Pyo Sung-min}
+Senior HR Partner
+{C|MORNING TIDE EVENTS CO., LTD.}
+
+=== d09 | meeting minutes | Japanese
+MINUTES OF THE QUALITY COMMITTEE
+Held on 19 August 2025, Meeting Room B, Nagoya
+
+Present: {P|Hayashida Kenzo} (Chair), {P|Mori Ayaka}, {P|Tetsuya Uchibori}, {P|R. Kuroiwa}
+By video: {P|Ingrid Sollie} ({C|Fjordlys Sensors AS})
+Apologies: {P|Nakagomi Shun}
+
+1. Minutes of the last meeting
+Approved. {P|Mori}-san asked that "Shipping" be corrected to "Shipment" in item 4.
+
+2. Customer complaints
+{P|Uchibori}-san reported three complaints from {C|Aozora Rail Components K.K.} about cracked housings. The parts came from a single batch moulded at {C|Kuroiwa Precision Works}. {P|R. Kuroiwa} accepted the finding and will replace the batch free of charge.
+
+3. New sensor
+{P|Ingrid} presented test data. The unit from {C|Fjordlys} drifts above 60 degrees. {P|Hayashida}-san asked for a second trial in the autumn. {P|Ayaka} will prepare the Test Plan in {?|Excel} and circulate it.
+
+4. Any other business
+{P|Nakagomi}-san retires in October. Contributions to the leaving gift should go to {P|Tetsuya}.
+
+The next meeting is on 16 September.
+
+Minutes taken by {P|Mori Ayaka}
+Approved: {P|HAYASHIDA KENZO}
+
+=== d10 | tenancy agreement | Arabic
+TENANCY AGREEMENT
+Property: Flat 6, Al Noor Building, Jumeirah Road
+
+Landlord: {P|Khalid bin Rashid Al-Tamoori}
+Landlord's Agent: {C|Date Palm Property Management LLC}
+Tenants: {P|Yasmin El-Shafei} and {P|Omar Abu Zaytoun}, jointly and severally
+Guarantor: Dr. {P|Mahmoud
+El-Shafei}
+
+1. The Term is twelve months from 1 September 2025.
+2. The Rent is AED 9,500 per month, payable to {C|Date Palm} by standing order on the first day of each month.
+3. The Tenants must not keep animals, sublet the Property or alter the Fixtures. The Landlord has agreed that Ms {P|El-Shafei} may keep her piano.
+4. The Deposit is held by the Agent. It will be returned within fourteen days of the Check-Out Report, which will be prepared by {C|Najma Inventories}.
+5. Repairs should be reported to {P|Faisal} at the Agent's office. Out of hours, call the building guard, {P|Abu Hamza}.
+6. If either Tenant gives notice, the other may remain, provided that Mr {P|Al-Tamoori} approves a replacement in writing. {P|Omar} has told the Agent that he may move in spring.
+
+Signed: {P|KHALID BIN RASHID AL-TAMOORI}
+Signed: {P|Yasmin El-Shafei}
+Signed: {P|O. Abu Zaytoun}
+
+=== d11 | invoice | Turkish
+INVOICE
+
+From: {C|Çınar Tekstil Sanayi A.Ş.}
+Organised Industrial Zone, 7th Street, Bursa
+
+To: {C|Pocket & Thread Ltd}
+Attn: {P|Gülşen Karaağaç}, Purchasing
+Unit 3, Canal Wharf, Leicester
+
+Invoice No: 2025/00871
+Invoice Date: 22 April 2025
+Terms: Net 45 Days
+Our contact: {P|Onur Yıldızhan}
+
+Item	Description	Quantity	Unit Price	Total
+1	Cotton Twill, Navy	1,200 m	3.40	4,080.00
+2	Organic Jersey, Rose	800 m	4.10	3,280.00
+3	Zip Fasteners, Brass	5,000	0.12	600.00
+
+Subtotal: EUR 7,960.00
+Discount agreed with {P|Gülşen} Hanım: EUR 160.00
+Total Due: EUR 7,800.00
+
+Notes
+Item 2 replaces the faulty rolls returned in March. {P|Onur} Bey has already credited the freight. Please do not pay the old account at {C|Marmara Tüccar Bankası}; it was closed last year. If you receive an email asking you to use it, telephone {P|Defne Aksungur} in our Finance Department before you send any money.
+
+Thank you for choosing {C|Çınar Tekstil}.
+
+Authorised by: {P|D. AKSUNGUR}
+
+=== d12 | legal claim | Polish
+PARTICULARS OF CLAIM
+
+IN THE {?|COUNTY COURT AT READING}
+Claim No. K04RG219
+
+BETWEEN
+
+{P|AGNIESZKA WRÓBLEWICZ}
+Claimant
+- and -
+(1) {C|TOMCZAK AND SONS BUILDERS LIMITED}
+(2) {P|ZBIGNIEW TOMCZAK}
+Defendants
+
+1. The Claimant is the owner of 8 Alder Close. The First Defendant is a building company. The Second Defendant is its sole director.
+
+2. By an oral agreement made in or about May 2023, Mr {P|Tomczak}, acting for the First Defendant, agreed to build a rear extension for £48,000. The Claimant's brother, {P|Paweł Wróblewicz}, was present.
+
+3. In breach of the agreement the foundations were laid to a depth of 600 mm only. The Claimant relies on the report of her surveyor, {P|Małgorzata Dudzik-Hart} of {C|Plumbline Surveyors LLP}.
+
+4. On 2 October 2023 Ms {P|Wróblewicz} asked {C|Tomczak and Sons} to return to the Site. No reply was received. The Claimant then paid {C|Greenacre Groundworks} £17,350 to put the work right.
+
+AND the Claimant claims Damages, Interest and Costs.
+
+Statement of Truth
+I believe that the facts stated in these Particulars of Claim are true.
+
+{P|A. Wróblewicz}
+
+=== d13 | school letter | Irish
+{?|St Fintan's National School}
+Office of the Principal
+
+9 June 2025
+
+Dear Parents and Guardians,
+
+As the summer holidays draw near, I would like to share some staff news.
+
+{P|Gráinne Ní Dhomhnaill} will leave us after eleven years in Senior Infants. Her place will be taken by {P|Oisín Mac Giolla Bháin}, whom many of you know from the hurling team. Mrs {P|O'Shaughnessy-Keane} returns from leave in September and will share Third Class with {P|Grace Tuohy}.
+
+The School Tour to the bog museum went very well. Thanks are due to {P|Declan} and {P|Aoife} from the Parents' Association, and to {C|Curlew Coaches}, who waited an hour when we were late. A blue raincoat was left on the bus; it has "{P|Fiadh}" written inside the collar.
+
+From September hot lunches will be supplied by {C|The Copper Ladle}, not {C|Brannigan's Kitchen}. Order Forms are in your child's bag. {P|Grace} will answer any questions about allergies.
+
+Finally, I hope that every child will get some rest, some rain and a great deal of ice cream.
+
+Is mise le meas,
+
+{P|Colm Ó Raghallaigh}
+Principal
+
+=== d14 | project notes (markdown) | Scandinavian
+# Harbour Ferry Refit - Weekly Notes
+
+**Owner:** {P|Sigríður Þorvaldsdóttir}
+**Status:** Amber
+
+## Decisions
+- Use the {C|Nordlund & Krogh} battery pack, not the cheaper one from {C|Voltvik}
+- {P|Åse Bjørnsgaard} signs off all Change Requests above NOK 50,000
+- Launch Date stays at 14 March
+
+## Open questions
+1. Does the Classification Society accept the new bulkhead? *{P|Jens-Peter} to ask*
+2. Who pays for the crane? {P|Henrik Östergren} says the yard, {P|Åse} says us
+3. Is {P|Lykke} still the contact at {C|Skagen Paint Works}? Her email bounced
+
+## Actions
+- [ ] {P|Henrik}: revised cost sheet by Monday
+- [ ] {P|Sigríður}: call {C|Nordlund} about delivery
+- [x] {P|Jens-Peter Mølgaard}: book the dry dock
+- [ ] {P|Bjørnsgaard}: draft reply to the insurer, {C|Polaris Hav Forsikring}
+
+## Risks
+> The electrician, {P|T. Rautakoski}, is off sick until Week 9. {C|Voltvik} have offered to lend us someone, but {P|Henrik} would rather wait.
+
+Next review: Thursday, Project Room, 09:00.
+
+=== d15 | CV | Spanish and Latin American
+{P|MARÍA JOSÉ ECHEVARRIETA DE LA FUENTE}
+Operations Manager - Valencia, Spain
+
+PROFILE
+Logistics professional with twelve years' experience in Fresh Produce and Cold Storage. Fluent in Spanish, English and Catalan.
+
+EXPERIENCE
+
+Operations Manager, {C|Naranjal del Turia S.L.}, 2019 - Present
+- Lead a team of 34 across two warehouses
+- Cut waste by 22% through better Stock Rotation
+- Report to the owner, {P|Joaquín Arizmendi Peñalver}
+
+Shift Supervisor, {C|Frigoríficos Hermanos Quiroga}, 2014 - 2019
+- Ran the night shift for the Export Terminal
+- Introduced a Warehouse Management System with {C|Quayside Digital}
+
+Trainee, {C|Quiroga}'s sister company {C|TransAndina Cargo}, Lima, 2012 - 2014
+
+EDUCATION
+Degree in Industrial Engineering, {?|Polytechnic University of Valencia}, 2012
+
+SKILLS
+Lean Management, Forklift Licence, {?|SAP}, Health and Safety Level 3
+
+REFEREES
+{P|Joaquín Arizmendi}, Managing Director, {C|Naranjal del Turia}
+{P|Rocío Quiroga}, Partner, {C|Frigoríficos Hermanos Quiroga}
+{P|Hernán}, my former mentor in Lima, details on request
+
+Known to colleagues as {P|Majo}.
+
+=== d16 | support ticket | Brazilian
+TICKET #58210
+Priority: High
+Product: Payroll Module
+Customer: {C|Padaria Dois Irmãos Ltda}
+Opened by: {P|Thaís Figueiredo Brandão}
+Assigned to: {P|Wellington}
+
+--- Customer, 09:14 ---
+Hello, since the update last night our Payroll Report shows the wrong name for two employees. {P|João Batista dos Anjos} appears as {P|Joao Anjos}, and {P|Conceição} does not appear at all. Salaries are due tomorrow. Please help!
+{P|Thaís}
+
+--- Agent, 09:31 ---
+Hi {P|Thaís}, I am sorry about this. Could you send me a Screenshot and the Export File? Is anyone else at {C|Dois Irmãos} seeing the same thing?
+{P|Wellington}
+
+--- Customer, 09:50 ---
+Attached. Yes, Dona {P|Neide} in the shop sees it too. Our accountant, {P|Caio Vasconcelos} from {C|Contábil Ipê}, says the file is wrong on his side as well.
+
+--- Internal Note, 10:05 ---
+Accents are dropped by the import job. Same fault as {C|Verde Vivo Cosméticos} last week. Passing to {P|Priscila Yamaguti-Rocha} in Engineering. Do not tell the customer about the other case.
+
+--- Agent, 11:42 ---
+Fixed. Please run the report again. {P|Conceição Prates} now shows correctly.
+
+Status: Resolved
+
+=== d17 | staff rota table | Filipino
+Night Duty Roster - Week 32
+Facility: {C|Sampaguita Home Care Inc.}
+Prepared by: {P|Ma. Corazon Dimaculangan}
+
+Surname	First Name	Role	Mon	Tue	Wed	Phone Ext.
+{P|Batungbakal}	{P|Jhun-Jhun}	Nurse	ON	ON	OFF	204
+{P|Dela Peña}	{P|Rosario}	Nurse	OFF	ON	ON	211
+{P|Macaraeg}	{P|Princess}	Caregiver	ON	OFF	ON	219
+{P|Salonga-Reyes}	{P|Bong}	Driver	ON	ON	ON	230
+{P|Villacorta}	{P|Hope}	Caregiver	OFF	OFF	ON	219
+Agency	To Be Confirmed	Caregiver	OFF	ON	OFF	-
+
+Notes
+1. {P|Princess} and {P|Hope} have agreed to swap Wednesday if the storm closes the bridge.
+2. {P|Bong} must collect the oxygen tanks from {C|Bayanihan Medical Supply} before 6 pm on Monday.
+3. Agency cover comes from {C|Tala Staffing}. Call Mr {P|Magsino} if nobody has arrived by 9.30 pm.
+4. Room 12: Lola {P|Ising} needs two people for lifting. Please do not leave the Night Nurse to do this alone.
+5. Leave requests for the Christmas period go to {P|Cora Dimaculangan} by the end of the month, in writing and with the Supervisor's approval.
+
+=== d18 | charity trustees' letter | Indonesian
+{C|Yayasan Laut Lestari}
+A charity for coastal communities
+
+Makassar, 27 January 2025
+
+To: {P|Wulandari}
+Programme Officer, {C|The Second Harvest Trust}
+
+Dear Ibu {P|Wulandari},
+
+Thank you for the grant of USD 40,000, which reached us on 15 January. I enclose the signed Grant Letter and our first Progress Report.
+
+With your help we have repaired eleven boats and trained thirty women in fish drying. The training was led by {P|Ni Luh Ayu Pradnyani}, who came from Bali at her own expense, and by {P|Suparman}, a retired fisherman. Two of the trainees, {P|Dewi} and {P|Sri Hartati Simanjuntak}, now sell to {C|Warung Ombak}, a small chain of restaurants.
+
+There has been one difficulty. Our Treasurer, {P|Bambang Kusumo}, resigned in December for family reasons. {P|I Made Suardika} is acting in his place, and {C|Second Harvest} should direct any questions about the accounts to him. Pak {P|Bambang} left the books in good order, and an outside bookkeeper has confirmed this.
+
+We would be glad to welcome you in the dry season.
+
+With respect and gratitude,
+
+{P|Andi Baso Tenriawaru}
+Chair of Trustees
+
+=== d19 | real estate offer letter | American
+{C|Copper Kettle Realty, LLC}
+2200 Prospect Avenue, Tulsa, Oklahoma
+
+July 8, 2025
+
+RE: Offer to Purchase - 517 Sycamore Lane
+
+Dear {P|Summer} and {P|Travis Holloman},
+
+I represent {P|LaKeisha Dupree-Winters} and her husband, {P|Chase}, who toured your home on Sunday. They loved the porch and would like to make the following offer:
+
+Purchase Price: $318,000
+Earnest Money: $5,000, held by {C|Three Rivers Title & Escrow}
+Closing Date: On or before August 29
+Contingencies: Financing, Inspection, Appraisal
+
+The Buyers are pre-approved with {C|First Prairie Lenders}. Their loan officer, {P|Hunter McElwain}, can be reached at extension 40. They would also like to keep the washer, the dryer and the porch swing.
+
+I know that you have a second offer from {C|Hometown Buyers Group}. Please bear in mind that a cash investor will often lower the price after Inspection. My clients intend to live in the house and raise their daughter, {P|Rose}, there; she has already picked out the room with the rose wallpaper.
+
+This Offer expires at 5:00 p.m. on Friday. Your agent, {P|Buddy Kowalczyk Jr.}, has a copy.
+
+Warmly,
+
+{P|Darlene T. Fitzsimmons}
+Broker Associate, {C|Copper Kettle}
+
+=== d20 | settlement email | British
+From: {P|Philippa Thistlewood}
+To: {P|Raman, Priya}
+Cc: {P|van der Gucht, Pieter}
+Subject: {P|Ashdown} v {C|Hale & Sons} - Without Prejudice
+
+Dear {P|Priya},
+
+Thank you for your call this morning. I have taken instructions from {P|Rupert Hale}, and {C|Hale & Sons (Drapers) Ltd} is willing to settle on these terms:
+
+1. Our client pays Mr {P|Ashdown} £22,500 within 28 days.
+2. The Settlement Agreement contains the usual Confidentiality Clause.
+3. An agreed reference is given to any prospective employer, including {C|The Reading Room}, where we understand {P|Nigel Ashdown} has been offered a post.
+
+{C|Hale & Sons} makes no admission. In particular, {P|Rupert}'s sister, {P|Hope Hale}, denies sending the message of 4 May. I would hope that this can now be put to rest, given that a Hearing would cost both sides far more.
+
+{P|Pieter} is away from Thursday, so please reply to me. If Ms {P|Raman}'s secretary could send the bank details by post and not by email, I should be grateful.
+
+Kind regards,
+
+{P|Pippa}
+
+{P|PHILIPPA THISTLEWOOD}
+Partner
+{C|Garside Thistlewood LLP}
+
+=== d21 | clinic discharge summary | Indian (Punjabi, Bengali, Malayali) and mixed
+DISCHARGE SUMMARY
+
+Hospital: {C|Riverbend Private Hospital}
+Ward: Maple
+Patient: {P|GURPREET KAUR SANDHU}
+NHS Number: 000 000 0000
+Admitted: 3 March 2025 Discharged: 7 March 2025
+Consultant: Prof. {P|Anirban Mukhopadhyay}
+Registered GP: Dr {P|Thomas Kuruvilla}, {C|Elm Tree Surgery}
+
+Diagnosis: Acute Cholecystitis
+
+Summary
+Mrs {P|Sandhu} was admitted through the Emergency Department with pain in the upper right abdomen and a fever. Ultrasound showed gallstones. Prof. {P|Mukhopadhyay} performed a Laparoscopic Cholecystectomy on 5 March, assisted by Miss {P|Van Rensburg}. There were no complications.
+
+Social
+{P|Gurpreet} lives with her son {P|Harjit} and his wife. A carer from {C|Kindly Light Homecare} will visit twice a day for the first week. The physiotherapist, {P|Joy}, has shown her how to climb stairs safely.
+
+Medication on discharge
+Paracetamol 1 g four times a day; Ibuprofen 400 mg as needed.
+
+Follow-up
+Outpatient Clinic in six weeks. Dr {P|Kuruvilla} is asked to repeat the Liver Function Tests in two weeks. If pain or fever returns, {P|Harjit Sandhu} has the direct number for the Ward.
+
+Completed by: {P|S. Nair-Whitcombe}, Foundation Doctor
+
+=== d22 | whistleblowing interview note | mixed (Nigerian, Chinese, Dutch, American, Turkish)
+FILE NOTE - PRIVILEGED AND CONFIDENTIAL
+Interview with Witness C, 30 October 2024
+
+Interviewer: {P|Folasade Adeyinka-Moss}, {C|Lantern Forensic Accounting}
+
+Witness C works in Procurement at {C|Greyfriars Marine Engineering}. The witness said that in June the Purchasing Director, {P|Willem van den Heuvelink}, asked for three quotes to be back-dated. Two of them came from {C|Summit}, a supplier owned by {P|Heuvelink}'s cousin. The third was from {C|Oak and Anchor Ltd}, which the witness thinks does not exist.
+
+The witness raised this with {P|Mark}, a team leader, who replied: "Mark my words, nobody will thank you." The witness does not know {P|Mark}'s surname. He may have moved to {C|Greyfriars}' Rotterdam office.
+
+In August {P|Tan Boon
+Keng} from Internal Audit asked to see the Purchase Ledger. {P|Van den Heuvelink} said it was being migrated. The witness saw {P|Selin Altıntaş} remove two binders that evening.
+
+The witness fears reprisal and asks that the name {P|Destiny} not be used in any report, as only one person in the department has that name.
+
+Next steps: {P|Folasade} to request door logs; Mr {P|Tan} to be interviewed.
+
+=== d23 | terms of service extract | none
+MASTER SERVICES TERMS - SCHEDULE 2
+SERVICE LEVELS AND SERVICE CREDITS
+
+1. Definitions
+In this Schedule, "Availability" means the percentage of Minutes in a Calendar Month during which the Platform can be reached by Authorised Users. "Critical Incident" means a fault that stops all Authorised Users from using a Core Function. "Working Hours" means 9.00 am to 5.30 pm, Monday to Friday, except Bank Holidays in England.
+
+2. Service Levels
+The Provider shall maintain Availability of at least 99.8%. The Provider shall respond to a Critical Incident within thirty minutes and to any other Incident within one Working Day.
+
+3. Service Credits
+If Availability falls below the Service Level, the Customer may claim a Service Credit of 5% of the Monthly Charges for each full percentage point. Service Credits are capped at 25% of the Monthly Charges.
+
+4. Exclusions
+Planned Maintenance, Force Majeure and faults in the Customer Systems are excluded. The Provider will give at least five Business Days' notice of Planned Maintenance.
+
+5. Reporting
+The Service Manager will send a Service Report to the Contract Manager by the tenth day of each month. The Data Protection Act 2018 applies to any Personal Data in a Service Report.
+
+=== d24 | finance memo and policy | none
+INTERNAL MEMO
+
+To: All Budget Holders
+From: Office of the Chief Financial Officer
+Date: 1 December 2025
+Subject: Year End Timetable and Travel Policy
+
+Please note the key dates for the Year End Close. Purchase Orders must be raised by Friday 12 December. Goods Received Notes must reach Accounts Payable by Wednesday 17 December. The General Ledger closes at noon on 31 December, and the Trial Balance will be issued in the second week of January.
+
+Accruals below 500 pounds will not be posted. Requests for a Budget Transfer need the approval of the Head of Department and the Finance Business Partner.
+
+Travel Policy
+From January, Standard Class is the rule for all rail journeys. Hotel bookings in London, Paris and Singapore are capped at the City Rate shown in Appendix A. Expense Claims without a VAT Receipt will be returned to the Claimant. Gifts and Hospitality above 50 pounds must be entered in the Register within five days.
+
+Reminders
+Check your Cost Centre before you submit a Journal. Mark urgent requests clearly, and allow a grace period of one day for the Shared Service Centre to reply. Questions should go to the Finance Help Desk, which will be open throughout the holiday season except on Christmas Day.

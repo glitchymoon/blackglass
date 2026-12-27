@@ -439,3 +439,9 @@ def test_a_document_of_the_maximum_size_can_be_approved_as_the_page_sends_it(vau
 
     assert response.status_code == 303
     assert vault.release().text == text.replace("\r\n", "\n")
+
+
+@pytest.mark.parametrize("used_model", [True, False])
+def test_the_review_page_knows_whether_names_were_checked(vault: Vault, used_model: bool) -> None:
+    vault.name_finder.used_model = used_model
+    assert vault.reach(S.IN_REVIEW).page()["names_used_model"] is used_model

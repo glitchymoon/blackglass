@@ -45,8 +45,12 @@ from broker.vaults import SpriteVaultManager, VaultSettings
 ROOT: Final = Path(__file__).resolve().parents[1]
 DEMO: Final = ROOT / "demo"
 VAULT: Final = ROOT / "scripts" / "demo_vault.py"
+NAME_MODEL: Final = Path.home() / ".cache" / "blackglass" / "name-model"
 EMPLOYEE: Final = "employee-1"
 _STOP_SECONDS: Final = 5
+NO_MODEL: Final = """
+Names will be found with simple rules only. Stop this and run `just name-model` once for the rest.
+"""
 STOP_SIGNALS: Final = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -295,6 +299,9 @@ def main() -> None:
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
         )
+        # Vaults get every setting that is not the broker's.
+        if NAME_MODEL.is_dir():
+            os.environ.setdefault("VAULT_NAMES_MODEL_FOLDER", str(NAME_MODEL))
         services, sprites = local_services(Path(folder), files)
         app = create_app(services)
         page = f"""
@@ -302,10 +309,11 @@ Open {url} in Chrome and press a button. No login or AI tool is needed.
 
 Or use your own AI tool:
 """
+        has_model = "VAULT_NAMES_MODEL_FOLDER" in os.environ
         print(
             f"""
 Blackglass demo. Box and Fly.io are stand-ins, and vaults here are NOT sealed: use made-up files.
-{page if has_page else ""}
+{page if has_page else ""}{"" if has_model else NO_MODEL}
 1. Give your AI tool the connector, for example:
    claude mcp add --transport http blackglass {url}/mcp --header "Authorization: Bearer {token}"
 2. Ask it, for example: "Use blackglass to get the Acme contract and list its risks."

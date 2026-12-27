@@ -63,6 +63,7 @@ class Pages:
                 for placeholder, value in page.hidden.items()
             ],
             clues=_quoted(page.text, page.clues.findings),
+            names_used_model=page.names_used_model,
             used_model=page.clues.used_model,
             leaks=[
                 (quote, _KIND_NAMES[leak.kind], reason)

@@ -15,6 +15,7 @@ from tests.vault.session.standins import (
     Pause,
     StandInClueFinder,
     StandInDrill,
+    StandInNameFinder,
     StandInRenderer,
     create_vault_app,
     open_client,
@@ -33,6 +34,7 @@ class Vault:
     clue_finder: StandInClueFinder
     renderer: StandInRenderer
     drill: StandInDrill
+    name_finder: StandInNameFinder
 
     def ingest(self) -> int:
         body = self.broker.ingest_request().model_dump(mode="json")
@@ -89,8 +91,16 @@ class Vault:
 def vault() -> Iterator[Vault]:
     clock, engine, clue_finder = Clock(), HookedEngine(), StandInClueFinder()
     renderer, drill = StandInRenderer(), StandInDrill()
+    name_finder = StandInNameFinder()
     app = create_vault_app(
-        clock=clock, engine=engine, clue_finder=clue_finder, renderer=renderer, drill=drill
+        name_finder=name_finder,
+        clock=clock,
+        engine=engine,
+        clue_finder=clue_finder,
+        renderer=renderer,
+        drill=drill,
     )
     with open_client(app) as client:
-        yield Vault(app, client, FakeBroker(), clock, engine, clue_finder, renderer, drill)
+        yield Vault(
+            app, client, FakeBroker(), clock, engine, clue_finder, renderer, drill, name_finder
+        )

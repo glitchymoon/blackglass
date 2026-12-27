@@ -30,6 +30,8 @@ from vault.interfaces import (
     IsolationDrill,
     Leak,
     MaskedDocument,
+    NameFinder,
+    NameReport,
     RestoredAnswer,
     TicketVerifier,
     TicketVerifierFactory,
@@ -65,6 +67,7 @@ class InReview:
     document: Preparing
     masked: MaskedDocument
     clues: ClueReport
+    names_used_model: bool
 
 
 @dataclass(frozen=True)
@@ -110,12 +113,14 @@ class Session:
         self,
         *,
         engine: Engine,
+        name_finder: NameFinder,
         clue_finder: ClueFinder,
         drill: IsolationDrill,
         ticket_verifier: TicketVerifierFactory,
         clock: Callable[[], datetime],
     ) -> None:
         self._engine = engine
+        self._name_finder = name_finder
         self._clue_finder = clue_finder
         self._drill = drill
         self._make_verifier = ticket_verifier
@@ -223,17 +228,19 @@ class Session:
         self._update_receipt(drill_blocked=result.blocked)
         return result
 
-    def _mask(self, document: Preparing) -> MaskedDocument:
-        masked = self._engine.mask(readable(document.original), document.terms)
+    def _mask(self, document: Preparing) -> tuple[MaskedDocument, NameReport]:
+        text = readable(document.original)
+        report = self._name_finder.find_names(text)
+        masked = self._engine.mask(text, document.terms, report.names)
         # The approval form sends the text back with CRLF line endings, also for a lone CR.
         added = sum(masked.text.count(c) for c in "\r\n") - 2 * masked.text.count("\r\n")
         if len(masked.text.encode()) + added > MAX_BODY_BYTES - _FORM_BYTES:
             raise ValueError("the masked text would not fit in an approval")
-        return masked
+        return masked, report
 
     async def _prepare(self, document: Preparing) -> None:
         try:
-            masked = await asyncio.to_thread(self._mask, document)
+            masked, names = await asyncio.to_thread(self._mask, document)
             if self.state is not document:
                 return
             clues = await self._clue_finder.find_clues(masked.text)
@@ -248,7 +255,7 @@ class Session:
                 hidden_values=Counter(value.kind for value in masked.hidden.values()),
                 clues_flagged=len(clues.findings),
             )
-            self._state = InReview(document, masked, clues)
+            self._state = InReview(document, masked, clues, names.used_model)
 
     def _end(self, final: SessionStatus) -> None:
         self._state = Ended(final)

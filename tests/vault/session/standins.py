@@ -40,6 +40,7 @@ from vault.interfaces import (
     HiddenValue,
     Leak,
     MaskedDocument,
+    NameReport,
     Reason,
     RestoredAnswer,
     ReviewPage,
@@ -63,10 +64,24 @@ HIDDEN = {
 }
 
 
+FOUND = (CompanyTerm(value="Found Name", kind=ValueKind.PERSON),)
+
+
+class StandInNameFinder:
+    def __init__(self) -> None:
+        self.used_model = True
+
+    def find_names(self, text: str) -> NameReport:
+        return NameReport(FOUND, self.used_model)
+
+
 class DemoEngine:
     """Knows the demo contract only."""
 
-    def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
+    def mask(
+        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+    ) -> MaskedDocument:
+        assert found == FOUND
         assert text == samples.read("contract.txt"), "use the demo contract"
         assert terms == samples.company_terms()
         return MaskedDocument(samples.read("masked.txt"), HIDDEN)
@@ -112,9 +127,11 @@ class HookedEngine(DemoEngine):
     def _run_hook(self, method: str) -> None:
         self.before.get(method, lambda: None)()
 
-    def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
+    def mask(
+        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+    ) -> MaskedDocument:
         self._run_hook("mask")
-        return super().mask(text, terms)
+        return super().mask(text, terms, found)
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]
@@ -215,6 +232,7 @@ def create_vault_app(
     token: str = TOKEN,
     clock: Callable[[], datetime],
     engine: Engine,
+    name_finder: StandInNameFinder | None = None,
     clue_finder: StandInClueFinder | None = None,
     renderer: StandInRenderer | None = None,
     drill: StandInDrill | None = None,
@@ -222,6 +240,7 @@ def create_vault_app(
     gate = create_gate(
         settings=SessionSettings(broker_token=SecretStr(token)),
         engine=engine,
+        name_finder=name_finder or StandInNameFinder(),
         clue_finder=clue_finder or StandInClueFinder(),
         renderer=renderer or StandInRenderer(),
         drill=drill or StandInDrill(),

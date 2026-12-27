@@ -30,6 +30,7 @@ def _review_page(
         leaks=leaks,
         csrf=csrf,
         problem=problem,
+        names_used_model=review.names_used_model,
     )
 
 

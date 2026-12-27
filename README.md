@@ -44,7 +44,8 @@ visitor needs a running vault. The settings are in [.env.example](.env.example).
 
 With `BROKER_DEMO_UPLOAD_ENABLED=true` as well, visitors can also upload a `.txt` file of up to
 100 KB. The broker passes it from memory to a new vault and never stores it. The vault finds amounts,
-addresses, numbers and passwords by itself, but names only from a list, so the form has room for ten.
+addresses, numbers and passwords by itself, and most names. A listed name is always hidden, so the
+form has room for ten.
 The answer is a fixed template that names a few placeholders of the approved text. **Keep this off in deployment until the
 [Fly.io checks](docs/fly-checks.md) have proved that vaults are sealed.** `just demo` turns it on,
 because everything stays on your computer there.

@@ -39,12 +39,16 @@ def _other_values(text: str, literals: Literals) -> Iterator[Match]:
 
 
 class MaskingEngine:
-    def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
+    def mask(
+        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+    ) -> MaskedDocument:
         visible = VisibleText(text)
         placeholders = Placeholders(visible.text)
         literals = Literals()
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
+        for name in found:
+            literals.add(name.value, name.kind, Reason.FOUND, found=True)
         # A password detected at its label is also sensitive at unlabelled occurrences.
         labelled = secrets(plain_letters(visible.text))
         secret_matches = select(visible.text, placeholders, labelled)
@@ -81,7 +85,12 @@ class MaskingEngine:
     ) -> list[Leak]:
         literals = Literals()
         for value in masked.hidden.values():
-            literals.add(value.original, value.kind, Reason.HIDDEN_BEFORE)
+            literals.add(
+                value.original,
+                value.kind,
+                Reason.HIDDEN_BEFORE,
+                found=value.reason == Reason.FOUND,
+            )
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         visible = VisibleText(text)

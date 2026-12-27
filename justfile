@@ -15,6 +15,10 @@ dev: dev-broker dev-vault
 demo *args:
     uv run python scripts/demo.py {{ args }}
 
+# Build the model that finds names, once per computer. Needs the internet and a minute or two.
+name-model folder="~/.cache/blackglass/name-model":
+    uv run --script scripts/name_model.py {{ folder }}
+
 # Run the broker with auto-reload.
 dev-broker:
     uv run python scripts/dev.py broker

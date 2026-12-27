@@ -1,0 +1,196 @@
+import random
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+import vault.names
+from contracts import CompanyTerm, ValueKind
+from vault.engine import MaskingEngine
+from vault.interfaces import Reason
+from vault.names import LocalNameFinder, NameSettings
+from vault.names.model import Found
+
+PERSON, COMPANY = ValueKind.PERSON, ValueKind.COMPANY
+
+
+def found_in(text: str) -> set[str]:
+    return {name.value for name in LocalNameFinder(NameSettings()).find_names(text).names}
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("Then Ms Raman left.", {"Raman"}),
+        ("Mr. Kofi Mensah agreed.", {"Kofi Mensah", "Kofi", "Mensah"}),
+        ("Mr and Mrs Ito came.", {"Ito"}),
+        ("Dr van der Merwe called.", {"van der Merwe", "Merwe"}),
+        ("Dear Ada. Thanks for that.", {"Ada"}),
+        ("Name: Lakshmi Iyer\nTitle: Director", {"Lakshmi Iyer", "Lakshmi", "Iyer"}),
+        ("we met J. K. Okafor there", {"J. K. Okafor", "Okafor"}),
+        ("[09:14] weiling: hello", {"weiling"}),
+        ("from Kaveri Analytics Private Limited today",
+         {"Kaveri Analytics Private Limited", "Kaveri Analytics Private",
+              "Kaveri Analytics", "Kaveri"}),
+        ("Marlowe & Finch Jewellers", {"Marlowe & Finch Jewellers", "Marlowe & Finch"}),
+        ("Mara Quill of Fable Works owes it.", {"Fable Works", "Fable"}),
+        ("Acme Corp and Northwind Ltd", {"Acme Corp", "Acme", "Northwind Ltd", "Northwind"}),
+        ("1. Fees. Acme Corp pays.", {"Acme Corp", "Acme"}),
+    ],
+)  # fmt: skip
+def test_obvious_names_need_no_model(text: str, names: set[str]) -> None:
+    assert found_in(text) == names
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dear Customer,",
+        "Dear Sir or Madam,",
+        "The Supplier shall pay the Customer.",
+        "Signed: the Buyer",
+        "A. Services\nB. Fees",
+        "The Group",
+        "To: All Employees",
+        "",
+    ],
+)
+def test_roles_and_headings_are_not_names(text: str) -> None:
+    assert found_in(text) == set()
+
+
+class StandInModel:
+    """Finds the names it is told to, one chunk each."""
+
+    names: tuple[tuple[str, ValueKind], ...] = ()
+    error: Exception | None = None
+
+    def __init__(self, folder: Path, threads: int) -> None: ...
+
+    def find(self, text: str) -> Iterator[list[Found]]:
+        for name, kind in self.names:
+            start = text.index(name)
+            yield [Found(start, start + len(name), kind)]
+        if self.error:
+            raise self.error
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> type[StandInModel]:
+    class Model(StandInModel): ...
+
+    monkeypatch.setattr(vault.names, "NameModel", Model)
+    return Model
+
+
+def finder(time_limit: float = 60) -> LocalNameFinder:
+    return LocalNameFinder(NameSettings(model_folder=Path("unused"), time_limit=time_limit))
+
+
+def test_the_model_adds_to_the_rules(model: type[StandInModel]) -> None:
+    model.names = (("Priya Raman", PERSON),)
+
+    report = finder().find_names("Priya Raman met Ms Osei.")
+
+    assert report.used_model
+    assert {name.value for name in report.names} == {"Priya Raman", "Priya", "Raman", "Osei"}
+
+
+def test_without_a_model_the_report_says_so() -> None:
+    assert not LocalNameFinder(NameSettings()).find_names("Ms Osei").used_model
+
+
+def test_a_broken_model_keeps_what_was_found_and_logs_no_text(
+    model: type[StandInModel], caplog: pytest.LogCaptureFixture
+) -> None:
+    model.names = (("Priya Raman", PERSON),)
+    model.error = RuntimeError("could not read Priya Raman")
+
+    report = finder().find_names("Priya Raman met Ms Osei.")
+
+    assert not report.used_model
+    assert {name.value for name in report.names} == {"Priya Raman", "Priya", "Raman", "Osei"}
+    assert "RuntimeError" in caplog.text
+    assert "Priya" not in caplog.text
+    assert "Priya" not in repr(report)
+
+
+def test_a_missing_model_folder_is_not_an_error(tmp_path: Path) -> None:
+    settings = NameSettings(model_folder=tmp_path / "missing")
+    report = LocalNameFinder(settings).find_names("Ms Osei")
+    assert not report.used_model
+    assert [name.value for name in report.names] == ["Osei"]
+
+
+def test_the_time_limit_stops_between_two_chunks(model: type[StandInModel]) -> None:
+    model.names = (("Ada", PERSON), ("Bo", PERSON))
+    report = finder(time_limit=1e-9).find_names("Ada and Bo")
+    assert not report.used_model
+    assert [name.value for name in report.names] == ["Ada"]
+
+
+def test_the_settings_do_not_print_a_bad_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VAULT_NAMES_THREADS", "fake-secret")
+    with pytest.raises(ValueError, match="threads") as error:
+        NameSettings()
+    assert "fake-secret" not in str(error.value)
+
+
+def found(*names: str) -> list[CompanyTerm]:
+    return [CompanyTerm(value=name, kind=PERSON) for name in names]
+
+
+def test_an_everyday_word_is_hidden_only_as_a_name() -> None:
+    engine = MaskingEngine()
+    text = "Will Grant will hope to grant it. WILL GRANT signed."
+
+    masked = engine.mask(text, (), found("Will Grant", "Will", "Grant"))
+
+    assert masked.text == "[PERSON_1] will hope to grant it. [PERSON_1] signed."
+    assert engine.find_leaks(masked.text, masked, ()) == []
+    assert engine.find_leaks("Ask Will", engine.mask("Will", (), found("Will")), ())
+
+
+def test_a_listed_name_is_hidden_in_any_case_even_if_it_was_also_found() -> None:
+    terms = [CompanyTerm(value="Will", kind=PERSON)]
+    masked = MaskingEngine().mask("Will said he will.", terms, found("Will"))
+    assert masked.text == "[PERSON_1] said he [PERSON_1]."
+    assert masked.hidden["[PERSON_1]"].reason == Reason.COMPANY_LIST
+
+
+def test_a_name_written_in_lower_case_is_hidden_in_lower_case() -> None:
+    assert MaskingEngine().mask("ask will", (), found("will")).text == "ask [PERSON_1]"
+    assert MaskingEngine().mask("Priya. ask priya", (), found("Priya")).text == (
+        "[PERSON_1]. ask [PERSON_1]"
+    )
+
+
+def test_the_reason_says_it_was_found() -> None:
+    masked = MaskingEngine().mask("Ask Priya", (), found("Priya"))
+    assert masked.hidden["[PERSON_1]"].reason == Reason.FOUND
+
+
+_NAMES = ("Priya Raman", "Priya", "Raman", "O\u2019Dea", "Jos\u00e9", "Wi\u015bniewska", "Al-Amin")
+_NOISE = (
+    *("the", "will", "pays", "$1,200", "a@b.example", "\n", "\t", "**", "_", ".", ",", "(", ")"),
+    *("\u00a0", "\u200b", "[PERSON_1]", "[COMPANY_9]", "\U0001f600", "e\u0301", "'s", "PRIYA"),
+)
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_no_found_name_survives_and_everything_comes_back(seed: int) -> None:
+    chance = random.Random(seed)  # noqa: S311 - test data
+    joints = ("", " ", " ", " ")
+    text = "".join(
+        chance.choice(_NAMES if chance.random() < 0.4 else _NOISE) + chance.choice(joints)
+        for _ in range(chance.randint(1, 40))
+    )
+    engine = MaskingEngine()
+
+    masked = engine.mask(text, (), found(*_NAMES))
+
+    assert engine.find_leaks(masked.text, masked, ()) == []
+    # Two ways to write one name share a placeholder, which brings back the first of them.
+    if len({value.original.casefold() for value in masked.hidden.values()}) == len(masked.hidden):
+        restored = engine.restore(masked.text, masked, masked.text).text
+        assert len(engine.mask(restored, (), found(*_NAMES)).hidden) == len(masked.hidden)
