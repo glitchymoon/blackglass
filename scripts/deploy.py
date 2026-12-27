@@ -18,7 +18,7 @@ import httpx2
 
 from broker.login.employees import Employee
 from broker.login.hashing import hash_password, hash_token
-from fly.api import ApiError, Json, Redactor, Sprites
+from fly.api import ApiError, Clock, Json, Redactor, Sprites
 from fly.bench import DENY_ALL, denies_all
 
 ROOT: Final = Path(__file__).resolve().parents[1]
@@ -34,6 +34,7 @@ EMPLOYEE: Final = "employee-1"
 LOGIN_FILE: Final = Path.home() / ".config" / "blackglass" / "demo-login.txt"
 # The longest a deployment can work without a new `up`.
 _TOKEN_SECONDS: Final = 7 * 24 * 60 * 60
+_DELETE_ROUNDS: Final = 60
 _INSTALL: Final = f"""set -eu
 cd {HOME}
 uv venv --quiet --python 3.12 .venv
@@ -69,32 +70,41 @@ def build(app: str, folder: Path) -> None:
 
 
 class Deployment:
-    def __init__(self, api: Sprites) -> None:
+    def __init__(self, api: Sprites, clock: Clock) -> None:
         self._api = api
+        self._clock = clock
 
-    def names(self) -> list[str]:
-        """Everything of ours, vaults included."""
-        found = [str(sprite.get("name")) for sprite in self._api.list_sprites("bg-")]
-        return sorted(name for name in found if name == BROKER or name.startswith(VAULTS))
+    def sprites(self) -> dict[str, str]:
+        """The status of everything of ours, vaults included."""
+        found = {str(s.get("name")): str(s.get("status")) for s in self._api.list_sprites("bg-")}
+        return {n: s for n, s in sorted(found.items()) if n == BROKER or n.startswith(VAULTS)}
 
     def down(self) -> None:
         """Delete it all, and return only once none is left.
 
-        The broker goes first, because it could still start a vault.
+        One Sprite that cannot be deleted does not save the others.
         """
-        self._delete([name for name in self.names() if name == BROKER])
-        self._delete(self.names())
-        self._api.delete_grant(GRANT, SERVICE)
-
-    def _delete(self, names: list[str]) -> None:
-        for name in names:
-            print(f"deleting {name}", flush=True)
-            self._api.delete_sprite(name)
-        for _ in range(60):
-            if not any(self._api.get_sprite(name) for name in names):
+        problem = ""
+        for _ in range(_DELETE_ROUNDS):
+            left = self.sprites()
+            if not left:
+                # Last, because vaults without it cannot be opened, but still cost money.
+                self._api.delete_grant(GRANT, SERVICE)
                 return
-            time.sleep(2)
-        raise SystemExit("Fly.io has not finished deleting everything. Run `down` again.")
+            # The broker goes first, because it could still start a vault.
+            for name in [BROKER] if BROKER in left else left:
+                if left[name] == "deleting":
+                    continue
+                try:
+                    self._api.delete_sprite(name)
+                except ApiError as error:
+                    problem = f" Its last answer: {error}."
+            self._clock.sleep(2)
+        left = ", ".join(self.sprites())
+        raise SystemExit(
+            f"NOT deleted, and still costing money: {left}.{problem} Run `down` again, or delete "
+            "them in the Fly.io dashboard."
+        )
 
     def _install(self, name: str, folder: Path) -> None:
         self._api.exec(name, ["mkdir", "-p", HOME])
@@ -157,6 +167,7 @@ class Deployment:
         self._api.start(BROKER)
         LOGIN_FILE.parent.mkdir(parents=True, exist_ok=True)
         LOGIN_FILE.touch(mode=0o600)
+        LOGIN_FILE.chmod(0o600)  # an old file keeps its own
         LOGIN_FILE.write_text(
             f"{url}/login\nemployee ID: {EMPLOYEE}\npassword: {password}\n\n"
             f"MCP address: {url}/mcp\nMCP token: {token}\n"
@@ -193,7 +204,7 @@ def main(action: str) -> None:
     if not token:
         sys.exit("Set SPRITES_TOKEN first. See docs/deploy.md.")
     with httpx2.Client() as http:
-        deployment = Deployment(Sprites(http, token, Redactor(), time))
+        deployment = Deployment(Sprites(http, token, Redactor(), time), time)
         try:
             if action == "up":
                 deployment.down()
@@ -206,7 +217,7 @@ def main(action: str) -> None:
                 print(f"\nThe demo is at {url}\nThe employee's login is in {LOGIN_FILE}")
             elif action == "down":
                 deployment.down()
-            print("On Fly.io now:", ", ".join(deployment.names()) or "nothing of ours")
+            print("On Fly.io now:", ", ".join(deployment.sprites()) or "nothing of ours")
         except ApiError as error:
             sys.exit(f"Fly.io refused: {error}")
 
