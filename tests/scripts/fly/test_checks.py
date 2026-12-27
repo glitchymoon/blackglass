@@ -1,9 +1,15 @@
 """Each check's verdict, and above all that nothing broken can look like a PASS."""
 
-import json
-
 import pytest
-from tests.scripts.fly.standin import NET_ATTEMPTS, Request, Response, StandIn, command
+from tests.scripts.fly.standin import (
+    NET_ATTEMPTS,
+    Request,
+    Response,
+    StandIn,
+    checkpointed,
+    command,
+    wanted_inside,
+)
 
 from fly.bench import GATEWAY_URL, VAULT_LABEL
 
@@ -307,7 +313,7 @@ def test_a_checkpoint_that_only_started_is_not_used(data: str) -> None:
 def test_a_checkpoint_with_a_longer_id_is_not_ours() -> None:
     def hook(request: Request) -> Response | None:
         if request.url.path.endswith("/checkpoint"):
-            return Response(200, json={"type": "info", "data": "ID: v1-other"})
+            return checkpointed("ID: v1-other")
         return None
 
     outcome = command(StandIn(hook=hook), "sealed", "--yes")
@@ -359,7 +365,7 @@ def test_a_refusal_that_made_a_sprite_after_all_fails() -> None:
 
     def hook(request: Request) -> Response | None:
         if b"sprite create" in request.content:
-            standin.add(json.loads(request.content)["argv"][2].split()[3])
+            standin.add(wanted_inside(request))
         return None
 
     standin.hook = hook

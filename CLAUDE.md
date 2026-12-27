@@ -1,7 +1,7 @@
 # Blackglass: guide for Claude Code
 
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
-approved. This is a hackathon prototype that has not run on Fly.io or Box yet.
+approved. This is a hackathon prototype that has not been deployed or connected to Box yet.
 
 ## Layout
 

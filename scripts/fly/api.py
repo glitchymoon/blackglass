@@ -218,9 +218,9 @@ class Sprites:
     def checkpoint(self, name: str, checkpoint: str) -> None:
         body = {"id": checkpoint}
         path = f"/sprites/{name}/checkpoint"
-        last = self.call("POST", path, body=body, timeout=600, ends_with={"info"})[-1]
-        # Progress lines are of the same type. Only the last one is "  ID: v1" and nothing else.
-        if str(last.get("data")).split() != ["ID:", checkpoint]:
+        events = self.call("POST", path, body=body, timeout=600, ends_with={"complete"})
+        # Progress lines are of the same type. Only the one that counts is "  ID: v1" and no more.
+        if not any(str(event.get("data")).split() == ["ID:", checkpoint] for event in events):
             raise ApiError(None, "incomplete", "the answer did not name the checkpoint")
 
     def fork(self, source: str, checkpoint: str, name: str) -> None:

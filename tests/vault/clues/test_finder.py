@@ -37,6 +37,10 @@ class Call:
     def document(self) -> str:
         return self.body["messages"][1]["content"]
 
+    def is_over(self) -> bool:
+        """Whether the caller hung up. A write that was under way turns that into an error."""
+        return self.reader.at_eof() or self.reader.exception() is not None
+
     async def until_closed(self) -> None:
         with contextlib.suppress(OSError):
             await self.reader.read()
@@ -72,7 +76,7 @@ async def serve(reply: Reply) -> AsyncGenerator[Server]:
         server.called.set()
         try:
             await reply(call)
-            if reader.at_eof():
+            if call.is_over():
                 server.hung_up.set()
         finally:
             writer.close()
@@ -120,7 +124,7 @@ async def hang(call: Call) -> None:
 async def trickle(call: Call) -> None:
     call.writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n")
     with contextlib.suppress(OSError):
-        while not call.reader.at_eof():
+        while not call.is_over():
             call.writer.write(b" ")
             await asyncio.sleep(0.02)
 

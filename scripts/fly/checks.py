@@ -120,7 +120,7 @@ def sealed(bench: Bench) -> None:
             f"all of these failed from the copy: {', '.join(ATTEMPT_NAMES.values())}",
         )
 
-    tried = bench.api.exec(copy, ["sh", "-c", "sprite-env network-policy delete 2>&1; true"])
+    tried = bench.api.exec(copy, ["sh", "-c", "sprite-env policy network delete 2>&1; true"])
     if not denies_all(bench.api.get_rules(copy)):
         bench.report("sealed/locked", "FAIL", "the copy changed its own network rules")
     elif "network_policy_read_only" in tried.stdout:
@@ -369,7 +369,9 @@ def separate_control(bench: Bench, copy: str) -> None:
     bench.drop_template()
     other = bench.run.expect("x")
     try:
-        tried = bench.api.exec(copy, ["sh", "-c", f"sprite-env sprite create {other} 2>&1; true"])
+        wanted = json.dumps({"id": other})
+        command = f"sprite-env sprite create '{wanted}' 2>&1; true"
+        tried = bench.api.exec(copy, ["sh", "-c", command])
     except ApiError:
         bench.run.destroy(other)
         raise

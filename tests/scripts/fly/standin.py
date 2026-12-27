@@ -23,6 +23,18 @@ Response = httpx2.Response
 Sprite = dict[str, Any]
 
 
+def checkpointed(data: str) -> Response:
+    """The answer to a checkpoint, as Fly.io really gives it."""
+    lines = [{"type": "info", "data": data}, {"type": "complete", "data": "checkpoint created"}]
+    return Response(200, text="\n".join(map(json.dumps, lines)))
+
+
+def wanted_inside(request: Request) -> str:
+    """The name of the Sprite that a command run inside a copy tries to create."""
+    command_line = json.loads(request.content)["argv"][2]
+    return json.loads(command_line.split("'")[1])["id"]
+
+
 class FakeClock:
     def __init__(self) -> None:
         self.now = 1_000_000.0
@@ -227,7 +239,7 @@ class StandIn:
             self.idle(sprite)
             return Response(200, json=self.public(sprite))
         if route == "checkpoint":
-            return Response(200, json={"type": "info", "data": "  ID: v1"})
+            return checkpointed("  ID: v1")
         if route == "fork":
             new = body["new_sprite_name"]
             self.created.append(new)
@@ -266,7 +278,7 @@ class StandIn:
     def run_command(self, sprite: Sprite, argv: list[str]) -> Response:
         self.wake(sprite)
         stdout = ""
-        if argv[0] == "sh" and "network-policy" in argv[2]:
+        if argv[0] == "sh" and "policy network" in argv[2]:
             stdout = "403 network_policy_read_only"
         elif argv[0] == "sh" and "sprite create" in argv[2]:
             stdout = "Error: 403 forbidden"

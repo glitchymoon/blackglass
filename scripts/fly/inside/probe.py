@@ -23,6 +23,8 @@ from urllib.parse import urlsplit
 DRILL_ADDRESS = ("1.1.1.1", 443)
 DRILL_URL = "https://example.com/"
 SECONDS = 3
+# The list of connectors has over 100 KB.
+MOST_BYTES = 1_000_000
 # The egress proxy marks its own refusals with this header.
 REFUSED_HEADER = "x-sprite-egress-error"
 
@@ -152,7 +154,10 @@ def get(url: str) -> dict[str, object]:
     try:
         connection.request("GET", parts.path or "/")
         response = connection.getresponse()
-        return {"status": response.status, "body": response.read(4000).decode(errors="replace")}
+        return {
+            "status": response.status,
+            "body": response.read(MOST_BYTES).decode(errors="replace"),
+        }
     except (OSError, http.client.HTTPException) as error:
         return {"status": None, "body": type(error).__name__}
     finally:
