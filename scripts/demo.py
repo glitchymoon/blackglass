@@ -257,7 +257,12 @@ def main() -> None:
     # removes the folder below. A closed terminal sends SIGHUP, which gets the same treatment.
     signal.signal(signal.SIGTERM, leave)
     signal.signal(signal.SIGHUP, hang_up)
-    with tempfile.TemporaryDirectory(prefix="blackglass-demo-") as folder:
+    files = find_files(options.files and options.files.resolve())
+    with (
+        tempfile.TemporaryDirectory(prefix="blackglass-demo-") as folder,
+        # Away from any .env. Its settings are for a real broker, and empty ones are errors.
+        contextlib.chdir(folder),
+    ):
         url = f"http://localhost:{port}"
         os.environ.update(
             {
@@ -270,7 +275,7 @@ def main() -> None:
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
         )
-        services, sprites = local_services(Path(folder), find_files(options.files))
+        services, sprites = local_services(Path(folder), files)
         app = create_app(services)
         print(
             f"""

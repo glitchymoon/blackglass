@@ -18,7 +18,7 @@ from tests.vault.session.standins import (
     open_client,
 )
 
-from contracts import MAX_DOCUMENT_BYTES, CompanyTerm, SessionStatus, ValueKind
+from contracts import CompanyTerm, SessionStatus, ValueKind
 from vault.engine import MaskingEngine
 from vault.interfaces import ClueReport, ReviewProblem
 from vault.session.readable import readable
@@ -197,14 +197,19 @@ def test_a_character_that_shows_nothing_does_not_carry_a_secret_past(
 
 
 # A browser sends every line break as two characters, also a lone carriage return.
-@pytest.mark.parametrize("breaks", [b"", b"\r" * 102_000, b"\n" * 102_000])
-def test_a_document_that_grows_too_long_to_approve_fails(breaks: bytes) -> None:
+@pytest.mark.parametrize("breaks", [b"", b"\r" * 10_200, b"\n" * 10_200])
+def test_a_document_that_grows_too_long_to_approve_fails(
+    monkeypatch: pytest.MonkeyPatch, breaks: bytes
+) -> None:
+    # A tenth of the real limits, because masking that many values is slow.
+    monkeypatch.setattr("vault.session.state.MAX_BODY_BYTES", 1_000_000)
+    monkeypatch.setattr("vault.session.state._FORM_BYTES", 1_000)
     terms = (CompanyTerm(value="!", kind=ValueKind.COMPANY),)
     app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
     broker = FakeBroker()
     body = broker.ingest_request().model_copy(
         update={
-            "document": b"!" * (MAX_DOCUMENT_BYTES - len(breaks)) + breaks,
+            "document": b"!" * (100_000 - len(breaks)) + breaks,
             "company_terms": terms,
         }
     )
