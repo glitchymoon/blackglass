@@ -54,6 +54,9 @@ def found_in(text: str) -> set[str]:
         ("we use MS Office and MS Teams", set[str]()),
         ("due to McDonald's Ltd today", {"McDonald's Ltd", "McDonald's"}),
         ("PAYEE: Nature's Kitchen", {"Nature's Kitchen", "Nature's"}),
+        ("The Doctor's Note is attached.", set[str]()),
+        ("by Alphabet's Waymo LLC", {"Alphabet's Waymo LLC", "Alphabet's Waymo", "Waymo LLC",
+              "Waymo"}),
         ("Acme Ltd's offer", {"Acme Ltd", "Acme"}),
         ("Ask Dr Manager", {"Manager"}),
         ("Mrs Cloe\u0301 Dube\u0301", {"Clo\u00e9 Dub\u00e9", "Clo\u00e9", "Dub\u00e9"}),
@@ -224,6 +227,7 @@ def test_an_accent_written_as_its_own_character_hides_the_name() -> None:
         ("360 Capital Ltd", {"360 Capital Ltd", "360 Capital", "360"}),
         ("2024 Holdings Ltd", {"2024 Holdings Ltd", "2024 Holdings"}),
         ("3 Partners LLP", {"3 Partners LLP", "3 Partners"}),
+        ("365 Finance", {"365 Finance", "365"}),
         ("Board 2", set[str]()),
     ],
 )

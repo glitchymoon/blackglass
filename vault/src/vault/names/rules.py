@@ -73,7 +73,7 @@ def find_by_rules(text: str) -> Iterator[Found]:
     joined = [_joined(text, left, right) for left, right in pairwise(words)]
     labelled = {match.end() for match in _LABEL.finditer(text)}
     for index, word in enumerate(words):
-        if word.key in TITLES and word.capital:
+        if word.key in TITLES and word.capital and word.bare_end == word.end:
             if index < len(joined) and joined[index]:
                 for found in _person(words, joined, index + 1):
                     yield found._replace(start=word.start)
@@ -163,14 +163,19 @@ def _titled(value: str, words: Sequence[_Word]) -> _Word | None:
 def _company_names(value: str) -> Iterator[Name]:
     words = _words(value, _COMPANY_WORD)
     telling = [word for word in words if word.key not in GENERIC]
-    if all(word.key.isdecimal() for word in telling):
-        return  # "Board 2"
+    if all(word.key.isdecimal() for word in telling) and words[-1].key.isdecimal():
+        return  # "Board 2", but not "365 Finance"
     if not telling or (len(telling) == 1 and telling[0].key in LEGAL_ENDINGS | TRADE_ENDINGS):
         return  # "the Customer", or "the Group"
     last_word = words[-1]
     if last_word.key in LEGAL_ENDINGS | TRADE_ENDINGS:
         value = value[: last_word.bare_end]
     yield Name(value.strip(), ValueKind.COMPANY)
+    for word, following in pairwise(words):
+        if word.bare_end < word.end:
+            # "Raman's Orbex Ltd" can be Raman's company, called Orbex.
+            yield from _company_names(value[following.start :])
+            break
     first, last = 0, len(words)
     if words[0].key == "the":
         first = 1
