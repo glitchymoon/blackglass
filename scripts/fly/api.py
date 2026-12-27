@@ -14,6 +14,8 @@ VERSION_HEADERS = {"Sprites-Api-Version": "2026-12-01"}
 TOKEN_SHAPE = re.compile(r"(fm\d_|FlyV1\s+)[\w+/=,.-]+")
 BUSY_CODES = {"fork_source_busy", "name_being_deleted", "storage_busy"}
 ATTEMPTS = 6
+# The longest wait for one answer during cleanup.
+HURRY_SECONDS = 15
 # The line that ends a stream when the work was really done.
 STARTED = {"sprite_resumed", "vm"}
 
@@ -78,6 +80,11 @@ def parse_events(text: str) -> list[Json]:
     return cast("list[Json]", value) if isinstance(value, list) else [cast("Json", value)]
 
 
+def retry_after(header: str) -> int:
+    """Seconds to wait. The header can also be a date, which is treated as missing."""
+    return min(int(header), 60) if header.isdecimal() else 5
+
+
 class Sprites:
     def __init__(self, http: httpx2.Client, token: str, redact: Redactor, clock: Clock) -> None:
         redact.add(token)
@@ -85,6 +92,17 @@ class Sprites:
         self._headers = {"Authorization": f"Bearer {token}", **VERSION_HEADERS}
         self._redact = redact
         self._clock = clock
+        self._give_up_at: float | None = None
+
+    def hurry(self, seconds: float) -> float:
+        """Finish or fail every request from now on within these seconds. Returns their end."""
+        self._give_up_at = self._clock.monotonic() + seconds
+        return self._give_up_at
+
+    def _time_left(self) -> float:
+        if self._give_up_at is None:
+            return float("inf")
+        return self._give_up_at - self._clock.monotonic()
 
     def _error(self, status: int | None, body: Json) -> ApiError:
         detail = body.get("error")
@@ -115,6 +133,11 @@ class Sprites:
                 before one of the `ends_with` lines, or no usable answer.
         """
         for attempt in range(1, ATTEMPTS + 1):
+            left = self._time_left()
+            if left <= 0:
+                raise ApiError(None, "no_time", "there was no time left to ask")
+            if left < float("inf"):
+                timeout = min(timeout, HURRY_SECONDS, left)
             try:
                 response = self._http.request(
                     method,
@@ -143,11 +166,16 @@ class Sprites:
                 if last not in ends_with:
                     failure = ApiError(None, "incomplete", f"the answer ended with {last}")
             if failure is None:
+                if not events and method == "GET":
+                    raise ApiError(None, "incomplete", "the answer was empty")
                 return events
             busy = failure.status == 429 or failure.code in BUSY_CODES
             if not busy or attempt == ATTEMPTS:
                 raise failure
-            self._clock.sleep(min(float(response.headers.get("Retry-After", "5")), 60))
+            wait = retry_after(response.headers.get("Retry-After", ""))
+            if wait >= self._time_left():
+                raise failure
+            self._clock.sleep(wait)
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     def list_sprites(self, prefix: str = "") -> list[Json]:

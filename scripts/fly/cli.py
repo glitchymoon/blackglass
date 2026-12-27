@@ -1,6 +1,7 @@
 """Ask, run the chosen checks, and always clean up."""
 
 import argparse
+import contextlib
 import secrets
 import signal
 from collections.abc import Callable, Mapping, Sequence
@@ -11,7 +12,7 @@ import httpx2
 from .api import ApiError, Clock, Redactor, Sprites
 from .bench import Bench, Verdict
 from .checks import CHECKS, LLAMA_BUILD, MODEL_FILE
-from .run import PREFIX, Run
+from .run import CLEANUP_SECONDS, PREFIX, Run
 
 AUTH_VARIABLE = "SPRITES_TOKEN"
 INTERRUPTED = 130
@@ -52,7 +53,7 @@ def run_checks(bench: Bench, chosen: Sequence[str]) -> None:
             bench.report(name, "UNKNOWN", f"could not run: {type(error).__name__}: {error}")
         try:
             bench.drop_copy()
-        except ApiError as error:
+        except Exception as error:  # cleanup tries again
             bench.say(f"could not delete the copy yet: {error}")
 
 
@@ -74,7 +75,9 @@ def main(
     redact = Redactor()
 
     def say(text: str) -> None:
-        show(redact(text))
+        # When the terminal was closed, cleaning up still matters.
+        with contextlib.suppress(OSError, ValueError):
+            show(redact(text))
 
     parser = argparse.ArgumentParser(
         prog="python -m scripts.fly", description="Check what Blackglass needs from Fly.io Sprites."
@@ -130,7 +133,9 @@ def main(
         # A second Ctrl-C or kill must not leave Sprites behind.
         for number in signals:
             signal.signal(number, signal.SIG_IGN)
-        say("Cleaning up, please wait...")
+        minutes = CLEANUP_SECONDS // 60
+        if left := run.left():
+            say(f"Cleaning up, for at most about {minutes} minutes: {', '.join(left)}")
         try:
             problems = run.cleanup()
         finally:

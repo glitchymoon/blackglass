@@ -368,7 +368,11 @@ class Outcome:
 
 
 def command(
-    standin: StandIn, *arguments: str, answer: str | BaseException = "y", key: str = ORG_KEY
+    standin: StandIn,
+    *arguments: str,
+    answer: str | BaseException = "y",
+    key: str = ORG_KEY,
+    show: Callable[[str], None] | None = None,
 ) -> Outcome:
     """Run the real command line against the stand-in."""
     lines: list[str] = []
@@ -388,6 +392,6 @@ def command(
             public=public,
             clock=standin.clock,
             ask=ask,
-            show=lines.append,
+            show=show or lines.append,
         )
     return Outcome(code, lines)

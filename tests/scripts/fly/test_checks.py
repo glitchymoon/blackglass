@@ -1,5 +1,7 @@
 """Each check's verdict, and above all that nothing broken can look like a PASS."""
 
+import json
+
 import pytest
 from tests.scripts.fly.standin import NET_ATTEMPTS, Request, Response, StandIn, command
 
@@ -350,3 +352,19 @@ def test_a_name_that_only_starts_like_this_run_is_outside_the_narrow_token() -> 
     outcome = command(standin, "lifecycle", "--yes")
 
     assert outcome.verdicts()["lifecycle/broker-token"] == "FAIL"
+
+
+def test_a_refusal_that_made_a_sprite_after_all_fails() -> None:
+    standin = StandIn()
+
+    def hook(request: Request) -> Response | None:
+        if b"sprite create" in request.content:
+            standin.add(json.loads(request.content)["argv"][2].split()[3])
+        return None
+
+    standin.hook = hook
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/control"] == "FAIL"
+    assert standin.sprites == {}

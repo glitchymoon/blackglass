@@ -497,3 +497,170 @@ def test_a_missing_token_is_explained() -> None:
 
     assert "SPRITES_TOKEN" in outcome.output
     assert standin.requests == []
+
+
+def running(standin: StandIn, http: httpx2.Client) -> Run:
+    return Run(Sprites(http, ORG_KEY, Redactor(), standin.clock), standin.clock, "bbbbbb")
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGINT])
+def test_a_closed_terminal_does_not_stop_cleanup(number: signal.Signals) -> None:
+    standin = StandIn()
+    closed = False
+
+    def hang_up(request: Request) -> Response | None:
+        nonlocal closed
+        if is_probe(request) and not closed:
+            closed = True
+            signal.raise_signal(number)
+        return None
+
+    def show(text: str) -> None:
+        if closed:
+            raise OSError(5, "Input/output error")
+
+    standin.hook = hang_up
+
+    outcome = command(standin, "sealed", "--yes", show=show)
+
+    assert outcome.code == 130
+    assert standin.created
+    assert standin.sprites == {}
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+def test_a_second_signal_does_not_stop_cleanup(number: signal.Signals) -> None:
+    standin = StandIn()
+
+    def again(request: Request) -> Response | None:
+        if is_probe(request) or request.method == "DELETE":
+            signal.raise_signal(number)
+        return None
+
+    standin.hook = again
+
+    assert command(standin, "sealed", "--yes").code == 130
+    assert standin.created
+    assert standin.sprites == {}
+
+
+@pytest.mark.parametrize(
+    "answer", ["hangs", Response(429, headers={"Retry-After": "60"}), Response(429)]
+)
+def test_cleanup_ends_in_time_and_names_what_it_has(answer: str | Response) -> None:
+    standin = StandIn()
+    started = 0.0
+
+    def misbehave(request: Request) -> Response | None:
+        nonlocal started
+        if started:
+            if isinstance(answer, Response):
+                return answer
+            standin.clock.now += request.extensions["timeout"]["read"]
+            raise httpx2.ReadTimeout("slow", request=request)
+        if is_probe(request) and len(standin.sprites) == 2:
+            started = standin.clock.now
+            raise KeyboardInterrupt
+        return None
+
+    standin.hook = misbehave
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert standin.clock.now - started < 330
+    before = next(line for line in outcome.lines if line.startswith("Cleaning up"))
+    for name in standin.sprites:
+        assert name in before
+        assert f"NOT REMOVED: Sprite {name}" in outcome.output
+
+
+def test_a_slow_deletion_is_waited_for() -> None:
+    standin = StandIn()
+    gone_at: dict[str, float] = {}
+
+    def slowly(request: Request) -> Response | None:
+        for name, when in list(gone_at.items()):
+            if standin.clock.now >= when and name in standin.sprites:
+                del standin.sprites[name]
+        name = request.url.path.split("/")[-1]
+        if request.method == "DELETE" and name in standin.sprites:
+            gone_at.setdefault(name, standin.clock.now + 90)
+            standin.sprites[name]["status"] = "deleting"
+            return Response(204)
+        return None
+
+    standin.hook = slowly
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert standin.sprites == {}
+    assert outcome.lines[-1] == "Nothing from this run is left."
+
+
+def test_one_not_found_does_not_make_a_sprite_disappear() -> None:
+    standin = StandIn()
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        run = running(standin, http)
+        run.create("tpl", {})
+        standin.hook = lambda r: Response(404, json={}) if r.method == "GET" else None
+
+        assert run.cleanup() == []
+
+    assert standin.sprites == {}
+
+
+def test_a_name_can_be_ours_after_an_unanswered_create() -> None:
+    standin = StandIn()
+
+    def answer_lost(request: Request) -> Response | None:
+        if request.method == "POST":
+            standin.api(request)
+            raise httpx2.ReadTimeout("slow", request=request)
+        return None
+
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        run = running(standin, http)
+        standin.hook = answer_lost
+        with pytest.raises(ApiError, match="no_answer"):
+            run.create("tpl", {})
+        standin.hook = None
+        with pytest.raises(ApiError, match="already_exists"):
+            run.create("tpl", {})
+
+        assert run.cleanup() == []
+
+    assert standin.sprites == {}
+
+
+@pytest.mark.parametrize("failure", [httpx2.ReadTimeout("slow"), Response(408, json={})])
+def test_every_unanswered_create_is_counted(failure: Exception | Response) -> None:
+    standin = StandIn()
+    standin.hook = fails_when(lambda r: r.method == "POST", failure, times=0)
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        run = running(standin, http)
+        for _ in range(2):
+            with pytest.raises(ApiError):
+                run.create("tpl", {})
+        standin.hook = None
+        name = run.name("tpl")
+        standin.add(name)
+        assert run.destroy(name)
+
+        # The other one may still appear.
+        assert run.holds(name)
+        [left] = run.cleanup()
+
+    assert "never confirmed" in left
+
+
+@pytest.mark.parametrize("answer", [Response(200), Response(429, headers={"Retry-After": "Thu"})])
+def test_an_odd_answer_does_not_end_the_run(answer: Response) -> None:
+    standin = StandIn()
+    standin.hook = fails_when(
+        lambda r: r.method == "GET" and r.url.path.endswith("-copy"), answer, times=0
+    )
+
+    outcome = command(standin, "all", "--yes")
+
+    assert "speed" in outcome.verdicts()
+    assert "NOT REMOVED: Sprite" in outcome.output

@@ -12,6 +12,7 @@ MAX_LIVE = 2
 LATE_CHECKS = 12
 GONE_CHECKS = 24
 WAIT_SECONDS = 5
+CLEANUP_SECONDS = 300
 
 
 class ForeignNameError(Exception):
@@ -103,6 +104,18 @@ class Run:
             self._made(name)
         return sprite
 
+    def _delete(self, name: str, api: Sprites) -> bool:
+        """Ask to delete one of our Sprites if it is there, and say whether it was."""
+        known = name in self._there
+        sprite = self._look(name)
+        if sprite is None and not known:
+            return False
+        # One "not found" about a Sprite we made could be an answer from before it was made.
+        self._there.add(name)
+        if sprite is None or sprite.get("status") != "deleting":
+            api.delete_sprite(name)
+        return True
+
     def destroy(self, name: str, api: Sprites | None = None) -> bool:
         """Delete one Sprite of this run, wait until it is gone, and say whether it was there.
 
@@ -113,16 +126,14 @@ class Run:
         """
         if not name.startswith(PREFIX) or not self.holds(name):
             raise ForeignNameError(name)
-        sprite = self._look(name)
+        found = self._delete(name, api or self._api)
         for _ in range(LATE_CHECKS if self._unsure[name] else 0):
-            if sprite is not None:
+            if found:
                 break
             self._clock.sleep(WAIT_SECONDS)
-            sprite = self._look(name)
-        if sprite is None:
+            found = self._delete(name, api or self._api)
+        if not found:
             return False
-        if sprite.get("status") != "deleting":
-            (api or self._api).delete_sprite(name)
         # Deletion finishes in the background and still counts against the plan until then.
         for _ in range(GONE_CHECKS):
             if self._look(name) is None:
@@ -150,8 +161,13 @@ class Run:
         self._api.delete_grant(grant, self._grants[grant])
         del self._grants[grant]
 
+    def left(self) -> list[str]:
+        """The names of everything this run has made, or may have."""
+        return sorted(self._grants) + sorted(self._held())
+
     def cleanup(self) -> list[str]:
         """Remove everything this run still has, and say what could not be removed."""
+        end = self._api.hurry(CLEANUP_SECONDS)
         failures = self._sweep()
         for attempt in range(GONE_CHECKS):
             unseen_only = (
@@ -159,6 +175,8 @@ class Run:
             )
             nothing = not self._held() and not self._grants
             if unseen_only and (nothing or attempt >= LATE_CHECKS):
+                break
+            if self._clock.monotonic() + WAIT_SECONDS >= end:
                 break
             self._clock.sleep(WAIT_SECONDS)
             failures = self._sweep()
@@ -183,9 +201,7 @@ class Run:
                 failures[f"service grant {grant}"] = str(error)
         for name in sorted(self._held()):
             try:
-                sprite = self._look(name)
-                if sprite is not None and sprite.get("status") != "deleting":
-                    self._api.delete_sprite(name)
+                if self._delete(name, self._api):
                     self._look(name)
             except Exception as error:  # carry on to the rest
                 failures[f"Sprite {name}"] = str(error)

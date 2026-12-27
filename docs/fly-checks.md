@@ -93,7 +93,8 @@ the program a vault runs.
 It prints what it will create and asks first (`--yes` skips that), holds at most two Sprites, all
 named `blackglass-check-*`, and deletes them at the end, also after a failure or Ctrl-C. It never
 deletes anything it did not create. If Fly.io never confirms creating something, cleanup looks for
-it for a minute and then names it. If it is killed outright, the next run names what is left.
+it for a minute and then names it. Cleanup starts by naming what it has to remove and ends
+after about 5 minutes, whatever Fly.io answers. If it is killed outright, the next run names what is left.
 
 | Check | A PASS means |
 | --- | --- |
