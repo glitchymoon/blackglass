@@ -22,6 +22,9 @@ vault all use the same ID. Part 4 owns that list.
 - `approval_url` is `<broker>/sessions/<session_id>`. It holds nothing secret: opening it needs
   the employee's own browser login, which the AI tool does not have.
 - `request_document` fails if there is no single clear match. It does not list file names.
+  A description with more than 12 words that a title lacks does not match that title. After ten
+  requests in ten minutes that opened no session, it refuses that employee. Failures and
+  cancelled requests count, but refusals for having too many open sessions do not.
 - Once a vault is destroyed its session is gone, and the tools answer as if it never existed.
 - No tool ever returns original or restored text, a vault address, a vault token or a ticket.
 - For the demo, the connected folder holds only made-up files that every demo employee may read.
@@ -65,10 +68,21 @@ text and key checked.
   and the answer at once, and keeps only the counts for `GET /receipt`.
 - Slow work checks the status and the clock again before saving its result, in one step. Work that
   finishes after expiry is thrown away.
-- The broker calls `GET /release` on every open session every few seconds. Ten
-  seconds after it first sees a final status, so the last page can load, it saves the receipt,
-  destroys the vault, then removes the session. If the receipt cannot be read, it destroys the
-  vault anyway.
+- The broker calls `GET /receipt` on every open session every few seconds, and `GET /release` only
+  if that fails. Ten seconds after it first sees a final status, so the last page can load, it
+  saves the receipt, destroys the vault, then removes the session. If the receipt cannot be read,
+  it saves the last one it read, if any, and destroys the vault anyway. It also saves the last one
+  when a vault has disappeared. Such a receipt can be older than the vault's last state. If
+  `GET /release` has since reported an approval, it says so. It ignores any other later status,
+  because that does not say what happened before: a restarted vault reports `preparing`. If saving fails just as the vault goes, the receipt is lost.
+- Before the broker destroys a vault at the age limit, or because the broker itself is stopping,
+  it saves the receipt with the status so far. If the broker crashes, those receipts are lost.
+- Start the broker with a short graceful stop, such as Uvicorn's `--timeout-graceful-shutdown 5`.
+  Open AI connections can otherwise delay the removal of vaults until the host kills the broker.
+  Saving receipts then takes up to 7 seconds before the first vault is destroyed, and destroying
+  them up to a minute, so let the host wait 75 seconds. Vaults left over go at the next start.
+- Give each running broker its own Fly.io account. At start a broker destroys every vault in its
+  account, including one that another broker is using.
 - The broker also destroys any vault older than 35 minutes, and any that has no session and is
   not being created. `VaultManager` notes a session ID before it starts creating the vault, and
   keeps the note until the session is stored or creation fails. Sessions are kept in memory, so when the broker

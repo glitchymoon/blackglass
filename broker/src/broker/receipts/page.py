@@ -55,13 +55,20 @@ _TEMPLATES: Final = Environment(
 def render(receipt: Receipt) -> str:
     """Return the complete HTML page for one receipt."""
     headline, detail = _STATUSES[receipt.status]
+    final = receipt.status in _FINAL
     released = receipt.approved_at is not None or receipt.status in _AFTER_APPROVAL
 
-    if receipt.approved_at is not None:
-        moment = receipt.approved_at.astimezone(UTC)
+    try:
+        moment = receipt.approved_at and receipt.approved_at.astimezone(UTC)
+    except OverflowError:
+        # The time comes from the vault, and can be too close to year 1 or 9999 to convert.
+        moment = None
+    if moment is not None:
         approved = f"{moment.day} {moment:%B %Y at %H:%M} UTC"
     else:
-        approved = "Time not recorded" if released else "Never approved"
+        approved = (
+            "Time not recorded" if released else "Never approved" if final else "Not recorded"
+        )
 
     if receipt.drill_blocked is None:
         drill = "Not run"
@@ -75,7 +82,7 @@ def render(receipt: Receipt) -> str:
         headline=headline,
         detail=detail,
         released=released,
-        final=receipt.status in _FINAL,
+        final=final,
         approved=approved,
         drill=drill,
         hidden=[
