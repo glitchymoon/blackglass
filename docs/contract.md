@@ -178,6 +178,8 @@ All of these stay inside the vault. Only the counts in the receipt leave it.
 - Company terms and hidden values other than secrets ignore upper and lower case, treat any run of
   whitespace as one space, and do not match inside a longer word. This holds for
   masking and for the leak check.
+- `BIRTHDATE` covers a date only where the text says it is one of birth: beside a label such as "born"
+  or "DOB", or in a table column with that heading. Other dates stay readable.
 - Masking and the leak check skip Markdown marks and invisible characters inside names, amounts,
   addresses and phone numbers, so `Acme **Corp**` is found. An underscore in a name counts as
   a space. HTML tags and links are not skipped.

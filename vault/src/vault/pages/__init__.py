@@ -26,6 +26,7 @@ _KIND_NAMES: Final = {
     ValueKind.AMOUNT: "Amount",
     ValueKind.EMAIL: "Email address",
     ValueKind.PHONE: "Phone number",
+    ValueKind.BIRTHDATE: "Date of birth",
     ValueKind.SECRET: "Password or key",
 }
 

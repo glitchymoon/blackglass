@@ -256,7 +256,7 @@ def test_counts_are_shown_by_kind(client: TestClient, store: SqliteReceiptStore)
 
     assert (
         "Values hidden Company names 11 People's names 12 Amounts of money 13 "
-        "Email addresses 14 Phone numbers 15 Passwords and keys 16 "
+        "Email addresses 14 Phone numbers 15 Dates of birth 16 Passwords and keys 17 "
     ) in text
     assert "Clues pointed out 4 " in text
     assert "Approvals stopped by the leak check 2 " in text
