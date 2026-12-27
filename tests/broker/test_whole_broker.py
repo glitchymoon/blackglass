@@ -186,44 +186,40 @@ def test_a_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch, missin
         World()
 
 
-def opened_stores(monkeypatch: pytest.MonkeyPatch) -> list[SqliteReceiptStore]:
-    opened: list[SqliteReceiptStore] = []
-
-    def open_store(path: Path) -> SqliteReceiptStore:
-        opened.append(SqliteReceiptStore(path))
-        return opened[-1]
-
-    monkeypatch.setattr("broker.app.SqliteReceiptStore", open_store)
-    return opened
-
-
-@pytest.mark.usefixtures("settings")
 def test_a_bad_port_stops_startup_before_the_receipts_are_opened(
-    monkeypatch: pytest.MonkeyPatch,
+    settings: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    opened = opened_stores(monkeypatch)
+    world = World()
     monkeypatch.setenv("BROKER_PORT", "fake-secret")
 
-    with pytest.raises(ValidationError) as error:
-        World()
+    with pytest.raises(ValidationError) as error, TestClient(world.app):
+        pass
 
     assert "fake-secret" not in str(error.value)
-    assert not opened
+    assert not settings.exists()
 
 
 @pytest.mark.usefixtures("settings")
 def test_the_receipts_are_closed_when_fly_is_down_at_startup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    opened = opened_stores(monkeypatch)
+    opened: list[SqliteReceiptStore] = []
+    open_file = SqliteReceiptStore.open
+
+    def spy(store: SqliteReceiptStore) -> SqliteReceiptStore:
+        opened.append(store)
+        return open_file(store)
+
+    monkeypatch.setattr(SqliteReceiptStore, "open", spy)
     world = World()
     world.fly.list_down = True
 
     with pytest.raises(VaultLifecycleError), TestClient(world.app):
         pass
 
+    [store] = opened
     with pytest.raises(RuntimeError, match="after shutdown"):
-        asyncio.run(opened[0].get(uuid4()))
+        asyncio.run(store.get(uuid4()))
 
 
 @pytest.mark.usefixtures("settings")

@@ -65,13 +65,12 @@ def create_app(services: Services | None = None) -> FastAPI:
         signer=signer,
         login=login,
     )
-    # FastAPI checks these again, but only once the file below is open.
-    get_settings()
     receipts = SqliteReceiptStore(ReceiptSettings.model_validate({}).path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         try:
+            receipts.open()
             # The connector stops first, so that calls in flight end before the vaults go.
             async with (
                 vault_lifespan(services.manager, sessions, services.vaults, receipts),
