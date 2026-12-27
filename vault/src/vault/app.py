@@ -6,6 +6,7 @@ from vault.clues import ClueSettings, LocalClueFinder
 from vault.drill import NetworkDrill
 from vault.engine import MaskingEngine
 from vault.errors import register_error_handlers
+from vault.names import LocalNameFinder, NameSettings
 from vault.pages import STATIC_PATH, Pages, static_files
 from vault.routers import health
 from vault.session import SessionSettings, create_gate
@@ -18,6 +19,7 @@ def create_app() -> FastAPI:
     gate = create_gate(
         settings=SessionSettings.model_validate({}),
         engine=MaskingEngine(),
+        name_finder=LocalNameFinder(NameSettings()),
         clue_finder=LocalClueFinder(ClueSettings()),
         renderer=Pages(),
         drill=NetworkDrill(),

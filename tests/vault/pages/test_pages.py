@@ -495,3 +495,11 @@ def test_a_text_that_was_not_approved_says_why(problem: ReviewProblem) -> None:
 
     assert "Nothing was sent" in alert.text
     assert problem.value in alert.text
+
+
+@pytest.mark.parametrize("names_used_model", [True, False])
+def test_the_page_warns_when_names_were_not_fully_checked(names_used_model: bool) -> None:
+    html = PAGES.review(
+        ReviewPage("text", "task", {}, NO_CLUES, (), "token", names_used_model=names_used_model)
+    )
+    assert ("Names were not fully checked" in html) is not names_used_model

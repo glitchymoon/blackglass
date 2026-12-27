@@ -1,0 +1,323 @@
+=== lease-renewal | letter | mixed
+{C|HARROW LANE PROPERTIES}
+{C|Harrow Dental Group}
+14 March 2026
+
+Dear {P|Priya Raman},
+
+We act for {C|Bluefern Logistics}, the landlord of Unit 4. Ms {P|Raman}, you told {P|Daniel Osei} on 2 March that the practice wants to renew for five years at $42,000 a year. Mr {P|Osei} has agreed in principle. {C|Bluefern} will pay for the roof.
+
+If {P|Priya} signs before 30 April, the deposit falls to $6,000.
+
+Yours sincerely,
+{P|Daniel Osei}
+Head of Property, {C|Bluefern Logistics}
+=== services-agreement | contract | Indian
+MASTER SERVICES AGREEMENT
+
+This Agreement is made on 4 January 2026 between {C|Kaveri Analytics Private Limited}, a company registered in Bengaluru ("the Supplier"), and {C|Northgate Mills Ltd} ("the Customer").
+
+1. Services. The Supplier shall provide the Services in Schedule 1. The Supplier's representative is {P|Venkatesh Subramanian}. The Customer's representative is {P|Anjali Deshpande}.
+2. Fees. The Customer shall pay INR 18,00,000 per quarter.
+3. Confidential Information. Neither Party shall disclose Confidential Information to any third party.
+4. Notices go to {P|Subramanian} at the Registered Office, with a copy to {C|Iyer & Banerjee LLP}.
+
+Signed for {C|Kaveri Analytics Private Limited}
+Name: {P|Lakshmi Narayanan}
+Title: Director
+
+Signed for {C|Northgate Mills Ltd}
+Name: {P|Harpreet Singh Gill}
+Title: Chief Financial Officer
+=== hr-complaint | HR case | Nigerian
+CONFIDENTIAL - HUMAN RESOURCES
+
+Complaint received from {P|Chinonso Eze} about {P|Babatunde Adeyemi-Cole}.
+
+{P|Chinonso} says that on 11 June, during the Quarterly Review, Mr {P|Adeyemi-Cole} read out private medical details in front of the Finance Team. {P|Ngozi Okonjo} and {P|Tobi} from the Warehouse were in the room. {P|Ngozi} has given a statement. {P|Tobi} is on leave until Monday.
+
+Action: {P|Folasade Bankole} to interview {P|Babatunde} by Friday. Until then he should not manage {P|Chinonso}.
+=== chat-export | chat | Chinese
+[09:14] {P|weiling}: morning, did {P|zhang min} send the numbers?
+[09:15] {P|Hao Chen}: not yet. {P|Zhang Min} is with {C|Jade River Trading} until noon
+[09:15] {P|weiling}: ok. boss says {C|jade river} wants a 12% discount
+[09:17] {P|Hao Chen}: No way. ask {P|Liu Xiaoyan} first, she did the last contract
+[09:18] {P|weiling}: {P|xiaoyan} is off sick, {P|old wu} knows it too
+[09:21] {P|Hao Chen}: Fine, I'll call Mr {P|Wu}. Lunch at Canteen B?
+=== referral | medical referral | British
+Re: Mr {P|Alfred Pennington}, DOB 03/02/1951
+
+Dear Dr {P|Okonkwo-Hughes},
+
+Thank you for seeing this retired teacher, who has had chest pain on walking for six weeks. Mr {P|Pennington} takes Ramipril and Atorvastatin. His ECG on Tuesday showed Left Bundle Branch Block. His wife, {P|Joan}, reports that he stops halfway up the stairs.
+
+Please could you arrange an Angiogram. His daughter {P|Hope Pennington-Shaw} will drive him.
+
+Kind regards,
+Dr {P|Siobhán Ní Bhriain}
+{C|Millbrook Surgery}
+=== invoice | invoice | Polish
+INVOICE No. 2026/0417
+
+Seller: {C|Zielona Dolina Sp. z o.o.}, ul. Polna 8, Wroclaw
+Buyer: {C|Fenwick Tools}
+Attention: {P|Małgorzata Wiśniewska}
+
+Item	Qty	Unit price	Total
+Steel brackets	400	EUR 2.10	EUR 840.00
+Delivery	1	EUR 65.00	EUR 65.00
+
+Payment within 14 days by bank transfer.
+Issued by: {P|Krzysztof Nowak}
+=== board-minutes | meeting minutes | mixed
+MINUTES OF THE BOARD MEETING
+{C|Second Spring Foods plc}, 9 February 2026
+
+Present: {P|Grace Holloway} (Chair), {P|Mark Ito}, {P|Rukmini Pillai}, {P|Jean-Luc Moreau}
+Apologies: {P|S. K. Mensah}
+
+1. The Chair opened the meeting at 10:00. {P|Grace} thanked {P|Mark} for the Annual Report.
+2. Project Lantern. {P|Rukmini} reported that {C|Oakhurst Capital Partners} had offered GBP 14 million for the Frozen Division. {P|Moreau} asked for a second valuation from {C|Pike & Lowell}.
+3. Risk Register. Noted.
+
+{P|Ito} left at 11:20. The meeting closed at 11:45.
+=== support-ticket | support ticket | Vietnamese
+Ticket #88213
+Priority: High
+Customer: {C|Lotus Bridge Imports}
+Contact: {P|Nguyễn Thị Hoa}
+
+Customer cannot log in to the Billing Portal since the last update. {P|Hoa} tried Chrome and Safari. Error: Session Expired.
+
+Update 1 ({P|Trần Quốc Bảo}): reset the password, no change.
+Update 2 ({P|Ellie}): the account was moved to Region West by mistake. {P|Bảo}, please move it back.
+Resolved. {P|Hoa} confirmed by phone.
+=== cv | CV | Ethiopian
+{P|SELAMAWIT TESFAYE}
+Senior Accountant, Addis Ababa
+
+EXPERIENCE
+{C|Blue Nile Textiles}, Senior Accountant, 2019 to 2025
+- Led the Year End Audit with a team of four
+- Moved the company from Excel to SAP
+{C|Abyssinia Roasters Cooperative}, Junior Accountant, 2015 to 2019
+
+EDUCATION
+BSc Accounting, Addis Ababa University
+
+REFERENCES
+{P|Dawit Bekele}, Finance Director, {C|Blue Nile Textiles}
+Dr {P|Hiwot Alemu}
+=== claim | legal claim | Arabic
+IN THE COUNTY COURT AT LEEDS
+Claim No. K00LS221
+
+BETWEEN
+{P|FATIMA AL-HASHIMI}  Claimant
+and
+{C|CASTLEGATE MOTORS LIMITED}  Defendant
+
+PARTICULARS OF CLAIM
+1. On 5 May 2025 the Claimant bought a car from the Defendant for GBP 9,450. The sale was handled by {P|Omar bin Khalid}, a Sales Manager.
+2. Mr {P|bin Khalid} told the Claimant that the car had one previous owner.
+3. The car had in fact been owned by {C|Swift Lane Taxis} and used as a taxi.
+4. The Claimant's husband, {P|Yusuf Al-Hashimi}, was present.
+The Claimant claims damages under the Consumer Rights Act 2015.
+=== no-names-policy | policy | none
+INFORMATION SECURITY POLICY
+
+1. Purpose. This Policy sets out how Confidential Information is handled by all Employees, Contractors and Visitors.
+2. Access Control. Line Managers approve access. The Service Desk removes access on the Last Working Day.
+3. Passwords. Use the Password Manager. Never share a password by Email or Instant Message.
+4. Incidents. Report every Security Incident to the Information Security Officer within one hour.
+5. Review. The Risk Committee reviews this Policy every January.
+=== shipping | shipping note | Filipino
+BILL OF LADING
+
+Shipper: {C|Mabuhay Seafoods Inc.}
+Consignee: {C|Tidewater Provisions}, Oakland
+Notify party: {P|Maricel Dela Cruz}
+
+Vessel: Pacific Heron, Voyage 118E
+Port of loading: Manila
+Goods: 22 pallets frozen tuna, minus 20 degrees
+
+Remarks: {P|Dela Cruz} to be called on arrival. Container opened at customs in presence of {P|Jun Bautista}. Seal replaced. {P|Rodrigo} from {C|Harborline Freight} signed for the container.
+=== email-thread | email thread | Korean and American
+From: {P|Park Ji-won}
+To: {P|Brandon Kowalczyk}
+Cc: {P|Seo-yeon Kim}
+Subject: Re: Pricing for {C|Halcyon Robotics}
+
+Hi {P|Brandon},
+
+Thanks for the call. {C|Halcyon} will not go above $310,000. {P|Seo-yeon} thinks we can meet them if support is sold separately.
+
+Best,
+{P|Ji-won}
+
+> On Tue, {P|Brandon Kowalczyk} wrote:
+> {P|Ji-won}, can we close {C|Halcyon Robotics} this month? {P|Tyler} is asking every day.
+> {P|Brandon}
+=== property-sale | letter | Spanish
+Estimada {P|María José Fernández de la Vega},
+
+I write about the sale of the house at Calle Mayor 12. The buyer, {P|Íñigo Etxeberria}, has a mortgage offer from {C|Banco Sierra Clara}. His lawyer is {P|Rocío Peñalver} of {C|Peñalver y Asociados}.
+
+Señora {P|Fernández de la Vega}, please bring your passport to the Notary on Thursday. {P|Íñigo} will hand over the balance of EUR 285,000.
+
+A warm greeting,
+{P|Tomás}
+=== incident | incident report | Kenyan
+INCIDENT REPORT
+Site: Mombasa Road Depot
+Date: 17 August 2026
+Reported by: {P|Wanjiru Kamau}
+
+At about 06:40 a forklift driven by {P|Otieno} struck Rack 14. {P|Kiprono Cheruiyot} was standing nearby and hurt his left hand. First aid was given by {P|Achieng'}. The forklift belongs to {C|Savannah Lift Hire}.
+
+{P|Kamau} closed the aisle. The Depot Manager, {P|Mwangi wa Kariuki}, was told at 07:05.
+=== tenancy | contract | Ghanaian
+TENANCY AGREEMENT
+
+Landlord: {P|Nana Akosua Boateng}
+Tenant: {P|Kwabena Asante-Frimpong}
+Guarantor: {P|Efua Sutherland-Addy}
+
+The Landlord lets the Flat at 7 Ridge Street to the Tenant for twelve months from 1 October 2026 at GHS 4,500 a month. The Tenant shall not keep pets. {P|Asante-Frimpong} shall pay the Deposit to {C|Golden Stool Lettings} before moving in.
+
+Witness: {P|Yaw}
+=== dental-note | medical note | Turkish
+Patient: {P|Yıldız, Emre}
+Dentist: Dr {P|Ayşe Karadağ}
+
+{P|Emre} came in with pain in lower right 6. X-ray shows decay close to the nerve. Options explained: Root Canal or Extraction. He chose Root Canal. Lab work by {C|Bosphorus Ceramics}. Next visit with {P|Karadağ} on 3 November. Nurse {P|Deniz} to call him the day before.
+=== nda | contract | Scandinavian
+MUTUAL NON-DISCLOSURE AGREEMENT
+
+between {C|Fjordlys Energi AS} and {C|Mossgate Turbines GmbH} (each a "Party").
+
+The Purpose is to discuss a possible purchase of the Hald Wind Farm. {C|Fjordlys} may share Confidential Information with its adviser {C|Lindqvist Berg Advokater}. {C|Mossgate} may share it with {P|Jürgen Weißmüller} and {P|Åse Kjærgaard} only.
+
+This Agreement lasts three years and is governed by the laws of Norway.
+
+{P|Bjørn Håkonsen}, CEO
+{P|Jürgen Weißmüller}, Geschäftsführer
+=== school-letter | letter | Irish
+Dear Mr and Mrs {P|O'Donoghue},
+
+{P|Caoimhe} was upset in class on Wednesday after an argument with {P|Summer Blake}. Ms {P|Fitzgerald}, her Form Tutor, spoke to both girls. {P|Summer} has said sorry. We would like to meet you with the Head of Year, {P|Declan Mac Giolla}, next week.
+
+{P|Caoimhe} has done very well in Maths this term.
+
+{P|Aoife Ryan}
+Deputy Principal, {C|St Brendan's Hollow School}
+=== markdown-notes | markdown notes | Japanese
+# Weekly notes
+
+**Owner:** {P|Haruka Watanabe}
+
+- **{P|Kenji Mori}**: draft of the offer to {C|Tsubame Optical} is ready
+- *{P|Aiko}*: waiting for {C|Red Lantern Studio} to approve the logo
+- Budget: 3.2 million yen, see Sheet 2
+
+## Next steps
+
+1. {P|Haruka} calls {P|Mori}-san on Monday
+2. Legal checks the {C|Tsubame} contract
+3. Launch on 1 April
+=== loan-table | table | Indian
+Borrower	Branch	Amount	Officer
+{P|Gurpreet Kaur Sandhu}	Ludhiana	₹4,50,000	{P|R. Balakrishnan}
+{P|Mohammed Irfan Qureshi}	Lucknow	₹12,00,000	{P|Sneha}
+{C|Shree Ganesh Traders}	Pune	₹35,00,000	{P|R. Balakrishnan}
+{P|D'Souza, Melvin}	Panaji	₹2,25,000	{P|Sneha}
+
+Note: {P|Sneha} to chase {C|Shree Ganesh} for the missing papers.
+=== resignation | letter | Brazilian
+Dear {P|João},
+
+Please accept my resignation as Product Designer at {C|Lumen Verde}. My last day will be 28 August.
+
+I have learned a lot from {P|Thiago Albuquerque} and from {P|Beatriz}. I will hand the Mobile App files to {P|Luan dos Santos} before I go. As you know, I am joining {C|Papel e Tinta}.
+
+With thanks,
+{P|Marina Guimarães}
+=== takeover-memo | memo | American
+PRIVILEGED AND CONFIDENTIAL
+
+MEMORANDUM
+TO: {P|Whitney Abernathy}
+FROM: {P|Marcus D. Tillman}
+RE: Possible purchase of {C|Copperline Brewing Company}
+
+{C|Copperline} lost its largest customer, {C|The Reading Room}, in May. {P|Tillman} spoke with the founder, {P|Rose Delacroix}, who wants $8.5 million. {P|Rose} owns 60 percent; her brother {P|Beau} owns the rest. {C|Stonebrook Advisors} thinks the business is worth $6 million.
+
+We recommend an offer of $6.2 million, subject to Due Diligence.
+=== bank-letter | letter | Indonesian
+To: {P|Suharti}
+Account ending 4471
+
+Dear Ibu {P|Suharti},
+
+Your request to add {P|Bambang Wicaksono} as a joint holder has been approved. Please visit the Surabaya Branch with your identity card and ask for {P|Dewi Kusumawardani}. {P|Bambang} must come in person.
+
+Yours faithfully,
+{P|Agus}
+Customer Care, {C|Bank Teluk Biru}
+=== police-statement | statement | mixed
+WITNESS STATEMENT
+
+I, {P|Oluwaseun Fashola}, state as follows.
+
+I work at the counter of {C|Marlowe & Finch Jewellers}. At 3 pm a man who called himself {P|Victor} asked to see a watch. My colleague {P|Ling} opened the case. {P|Victor} took the watch and ran towards King Street. {P|Ling} followed him with {P|Pat Rooney}, our guard. I called the Police.
+
+The watch belongs to a customer, Mrs {P|Zainab Abdulrahman}.
+
+Signed: {P|O. Fashola}
+=== vendor-lowercase | email | mixed
+hey {P|sanjay},
+
+quick one. {P|maria} from {C|cobalt print} says they never got the po. can you resend it to her today? also {P|dave hutchins} wants the q3 forecast before the call with {C|orchard lane media}.
+
+ta
+{P|nikhil}
+=== donation | letter | mixed
+Dear friends of {C|Open Gate Shelter},
+
+Thanks to {P|Eleanor Vance} and the {C|Whitcombe Family Trust} we raised GBP 23,400 this Winter. {P|Eleanor} ran the London Marathon in under four hours. {P|Abdul-Rahman Siddiqui} cooked for two hundred guests on Christmas Day, helped by {P|Faith} and {P|Will}.
+
+Next year we hope to open a second kitchen in Croydon.
+
+With love,
+{P|Philippa van der Merwe}
+Trustee
+=== no-names-spec | specification | none
+PRODUCT REQUIREMENTS: BILLING PORTAL
+
+Goal: let a Customer download an Invoice without calling the Support Team.
+
+Must have
+- Login with a One Time Code
+- Search by Invoice Number, Date or Amount
+- Export to PDF and CSV
+
+Out of scope: Direct Debit, Purchase Orders, Android App.
+
+Release Plan: Beta in March, General Availability in May. Success Measure: Support Calls fall by 30 percent.
+=== wedding-contract | contract | mixed
+EVENT CONTRACT
+
+{C|Velvet & Vine Events} ("the Planner") agrees to plan the wedding of {P|Amara Nwosu} and {P|Luca Bianchi} (the "Couple") on 6 June 2026 at Thornbury Hall.
+
+Flowers: {C|Petal Theory}. Music: {P|DJ Ravi Teja}. Catering: {C|Mama Adjoa's Kitchen}.
+
+The Couple shall pay GBP 5,000 on signing. If {P|Amara} or {P|Luca} cancels, the Deposit is not returned.
+
+For {C|Velvet & Vine}: {P|Imogen Clarke}
+=== audit-finding | audit | mixed
+FINDING 7: PAYMENTS WITHOUT APPROVAL
+
+Between April and June, {P|Tendai Moyo} approved nine payments to {C|Quillon Consulting} without a Purchase Order. {C|Quillon} is owned by {P|Farai Moyo}, who shares an address with {P|Tendai}. The Head of Procurement, {P|Ingrid Sørensen}, was not told.
+
+Management Response: {P|Sørensen} will review every supplier added since January. {P|Moyo} has been suspended on full pay.

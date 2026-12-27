@@ -8,6 +8,7 @@ from vault.interfaces import (
     ClueFinder,
     Engine,
     IsolationDrill,
+    NameFinder,
     PageRenderer,
     TicketVerifierFactory,
 )
@@ -27,6 +28,7 @@ def create_gate(
     *,
     settings: SessionSettings,
     engine: Engine,
+    name_finder: NameFinder,
     clue_finder: ClueFinder,
     renderer: PageRenderer,
     drill: IsolationDrill,
@@ -39,6 +41,7 @@ def create_gate(
     """
     session = Session(
         engine=engine,
+        name_finder=name_finder,
         clue_finder=clue_finder,
         drill=drill,
         ticket_verifier=ticket_verifier,

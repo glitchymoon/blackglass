@@ -35,6 +35,13 @@
   </section>
   {% endif %}
 
+  {% if not names_used_model %}
+  <section class="alert" aria-labelledby="names-title">
+    <h2 id="names-title">Names were not fully checked</h2>
+    <p>The model that looks for names did not run or did not finish. Only listed and obvious names are hidden. Look for the others yourself.</p>
+  </section>
+  {% endif %}
+
   <div class="columns two">
     <section class="column">
       <h2><label for="text">This is exactly what the AI will see</label></h2>
@@ -73,7 +80,7 @@
     <section aria-labelledby="hidden-title">
       <h2 id="hidden-title">Hidden values</h2>
       {% if hidden %}
-      <p class="note">Only you see this list. The AI gets the placeholder, never the value.</p>
+      <p class="note">Only you see this list. The AI gets the placeholder, never the value. Automatic checks can miss a name, so read the text too.</p>
       <ul class="values">
         {% for placeholder, original, kind, reason in hidden %}
         <li>

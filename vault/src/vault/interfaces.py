@@ -12,6 +12,7 @@ class Reason(StrEnum):
     """Every reason the page can show. Fixed phrases, so none can carry document text."""
 
     COMPANY_LIST = "On the company list"
+    FOUND = "Found automatically"
     SECRET = "Looks like a password or key"  # noqa: S105 - a label, not a credential
     AMOUNT = "Looks like an amount of money"
     EMAIL = "Looks like an email address"
@@ -37,6 +38,8 @@ class MaskedDocument:
     text: str = field(repr=False)
     hidden: Mapping[str, HiddenValue] = field(repr=False)
     """By placeholder. Includes secrets, so that leaks of them can be found."""
+    found: Sequence[CompanyTerm] = field(default=(), repr=False)
+    """The names found in the document, with short forms that it may not hold on their own."""
 
 
 @dataclass(frozen=True)
@@ -64,15 +67,34 @@ class RestoredAnswer:
     """Spans of `text` that look like a placeholder the AI was not shown. See docs/contract.md."""
 
 
+@dataclass(frozen=True)
+class NameReport:
+    names: Sequence[CompanyTerm] = field(repr=False)
+    """People and companies, with short forms such as a surname alone. For this document only."""
+    used_model: bool
+    """False if there is no model, or if it failed or did not finish. Then expect missed names."""
+
+
+class NameFinder(Protocol):
+    def find_names(self, text: str) -> NameReport:
+        """Find names that are on no list. Slow, so call it in a thread. Never raises."""
+        ...
+
+
 class Engine(Protocol):
-    def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument: ...
+    def mask(
+        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+    ) -> MaskedDocument:
+        """Hide the company's `terms`, the names `found` in this document, and what rules find."""
+        ...
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]
     ) -> list[Leak]:
         """Check the exact text about to be released. Any result blocks approval.
 
-        Finds originals from the map, company terms, and anything the secret rules match.
+        Finds originals from the map, the names found, company terms, and anything the secret
+        rules match.
         """
         ...
 
@@ -135,6 +157,8 @@ class ReviewPage:
     leaks: Sequence[Leak]
     csrf: str = field(repr=False)
     problem: ReviewProblem | None = None
+    names_used_model: bool = False
+    """False makes the page warn that names were looked for with simple rules only."""
 
 
 @dataclass(frozen=True)

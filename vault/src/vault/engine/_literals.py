@@ -11,6 +11,7 @@ from contracts import ValueKind
 from vault.engine._matches import Match, whole_word
 from vault.engine._normalization import WithoutMarkdown, normalize_visible
 from vault.interfaces import Reason
+from vault.names.words import EVERYDAY, GENERIC
 
 _SPACE = re.compile(r"\s+")
 # Shorter secrets, such as a one-letter value after "key:", count only as whole words.
@@ -108,10 +109,14 @@ class Literals:
     def __init__(self) -> None:
         self._folded: dict[str, dict[ValueKind, Reason]] = {}
         self._exact: dict[str, dict[ValueKind, Reason]] = {}
+        self._any_case: set[str] = set()
 
-    def add(self, value: str, kind: ValueKind, reason: Reason) -> None:
+    def add(self, value: str, kind: ValueKind, reason: Reason, *, found: bool = False) -> None:
+        """Add a value to look for. A `found` one may be a guess, so "Will" does not hide "will"."""
         key = value_key(value, kind)
         if key:
+            if not found or key not in EVERYDAY | GENERIC or value.islower():
+                self._any_case.add(key)
             literals = self._exact if kind == ValueKind.SECRET else self._folded
             literals.setdefault(key, {}).setdefault(kind, reason)
 
@@ -127,7 +132,11 @@ class Literals:
 
         def accept(start: int, end: int) -> bool:
             span = original(start, end)
-            return span is not None and whole_word(text, *span)
+            return (
+                span is not None
+                and whole_word(text, *span)
+                and (folded[start:end] in self._any_case or not text[slice(*span)].islower())
+            )
 
         for found in _occurrences(folded, self._folded, accept):
             for start, end, labels in found:

@@ -154,6 +154,9 @@ redirects there with `303`, but only for the employee the receipt names.
 
 - **Reasons:** each hidden value and finding carries one `Reason`. Model output is mapped to one
   of them, and spans that do not fit the text are dropped.
+- **Names:** the vault looks for people and companies that are on no list, with a small model inside
+  the vault plus fixed rules, and hides them in this document only. It can miss some. If the model
+  is missing, fails or needs more than 60 seconds, the page warns that names were not fully checked.
 - **Clues:** the local model flags them, with fixed phrase rules if it fails. The model gets 40
   seconds, so that the whole check ends within 45. The page says which of the two was used.
 - **Placeholder warnings:** the answer page marks placeholders the AI was not shown: unknown ones,

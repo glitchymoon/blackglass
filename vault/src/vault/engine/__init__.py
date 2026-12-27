@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import replace
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
@@ -39,12 +40,16 @@ def _other_values(text: str, literals: Literals) -> Iterator[Match]:
 
 
 class MaskingEngine:
-    def mask(self, text: str, terms: Sequence[CompanyTerm]) -> MaskedDocument:
+    def mask(
+        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+    ) -> MaskedDocument:
         visible = VisibleText(text)
         placeholders = Placeholders(visible.text)
         literals = Literals()
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
+        for name in found:
+            literals.add(name.value, name.kind, Reason.FOUND, found=True)
         # A password detected at its label is also sensitive at unlabelled occurrences.
         labelled = secrets(plain_letters(visible.text))
         secret_matches = select(visible.text, placeholders, labelled)
@@ -61,11 +66,12 @@ class MaskingEngine:
         )
         matches = list(_in_original(visible, detected))
         if not matches:
-            return MaskedDocument(text, {})
+            return MaskedDocument(text, {}, found)
 
         # Replacing a span can expose a new word boundary in adjacent plaintext.
         for _ in range(4):
             masked, spans = render(text, matches, placeholders.names)
+            masked = replace(masked, found=found)
             leaks = self.find_leaks(masked.text, masked, terms)
             if not leaks:
                 return masked
@@ -74,14 +80,21 @@ class MaskingEngine:
         # Bound rescans even if replacements keep exposing new sensitive spans.
         reserved = [visible.original_span(start, end) for start, end in placeholders.spans()]
         masked, _ = render(text, cover_remainder(text, matches, reserved), placeholders.names)
-        return masked
+        return replace(masked, found=found)
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]
     ) -> list[Leak]:
         literals = Literals()
         for value in masked.hidden.values():
-            literals.add(value.original, value.kind, Reason.HIDDEN_BEFORE)
+            literals.add(
+                value.original,
+                value.kind,
+                Reason.HIDDEN_BEFORE,
+                found=value.reason == Reason.FOUND,
+            )
+        for name in masked.found:
+            literals.add(name.value, name.kind, Reason.FOUND, found=True)
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         visible = VisibleText(text)
