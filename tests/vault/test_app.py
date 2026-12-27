@@ -1,9 +1,15 @@
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
+from tests.vault.session.standins import BROKER, TOKEN
 
 from vault.app import create_app
 from vault.settings import Settings, get_settings
+
+
+@pytest.fixture(autouse=True)
+def _token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VAULT_BROKER_TOKEN", TOKEN)
 
 
 def test_health() -> None:
@@ -66,3 +72,26 @@ def test_settings_can_be_overridden() -> None:
         pass
 
     assert [settings.port for settings in loaded] == [1234]
+
+
+def test_a_vault_without_a_token_does_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VAULT_BROKER_TOKEN")
+
+    with pytest.raises(ValidationError):
+        create_app()
+
+
+def test_only_the_health_check_is_open() -> None:
+    with TestClient(create_app(), base_url="https://vault.example") as client:
+        assert client.get("/release").status_code == 401
+        assert client.get("/release", headers=BROKER).json()["status"] == "preparing"
+        assert client.get("/review").status_code == 403
+
+
+@pytest.mark.parametrize("path", ["/health", "/static/pages.js", "/static/missing.js"])
+def test_the_page_policy_covers_everything(path: str) -> None:
+    with TestClient(create_app(), base_url="https://vault.example") as client:
+        headers = client.get(path).headers
+
+    assert headers["Cache-Control"] == "no-store"
+    assert "default-src 'none'" in headers["Content-Security-Policy"]

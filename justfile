@@ -11,6 +11,10 @@ setup:
 [parallel]
 dev: dev-broker dev-vault
 
+# Try the whole flow on this computer, with stand-ins for Box and Fly.io. Made-up files only.
+demo *args:
+    uv run python scripts/demo.py {{ args }}
+
 # Run the broker with auto-reload.
 dev-broker:
     uv run python scripts/dev.py broker

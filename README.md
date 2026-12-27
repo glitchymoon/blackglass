@@ -3,8 +3,8 @@
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
 approved.
 
-**Status: hackathon prototype.** The broker's parts are built and joined; the vault's are being
-joined. Nothing has run on Fly.io or Box yet, so do not use this with real data.
+**Status: hackathon prototype.** It works from end to end on one computer. Nothing has
+run on Fly.io or Box yet, so do not use this with real data.
 
 ## Design
 
@@ -24,8 +24,11 @@ Needs [uv](https://docs.astral.sh/uv/), [just](https://just.systems),
 brew install uv just lefthook gitleaks
 just setup
 just check
-just dev
+just demo
 ```
+
+`just demo` runs the whole flow with stand-ins for Box and Fly.io, and prints what to do. Vaults are
+not sealed there, so use made-up files only.
 
 `just dev` needs the settings in [.env.example](.env.example) and prints the address of each
 service. See [CONTRIBUTING.md](CONTRIBUTING.md).
