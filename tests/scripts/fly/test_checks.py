@@ -65,23 +65,20 @@ def test_a_leak_fails_even_when_the_control_has_a_gap() -> None:
     assert outcome.code == 1
 
 
-@pytest.mark.parametrize(
-    ("leaks", "says"),
-    [
-        ({"web"}, "got out of the sealed copy"),
-        ({"address"}, "got out of the sealed copy"),
-        ({"dns"}, "got out of the sealed copy"),
-        ({"public_dns"}, "got out of the sealed copy"),
-        ({"tcp", "web"}, "got out of the sealed copy"),
-        ({"tcp"}, "the drill in docs/contract.md would report 'not blocked'"),
-    ],
-)
-def test_anything_getting_out_of_a_sealed_copy_fails(leaks: set[str], says: str) -> None:
+@pytest.mark.parametrize("leaks", [{"web"}, {"address"}, {"dns"}, {"public_dns"}, {"tcp", "web"}])
+def test_anything_getting_out_of_a_sealed_copy_fails(leaks: set[str]) -> None:
     outcome = command(StandIn(leaks=leaks), "sealed", "--yes")
 
     assert outcome.verdicts()["sealed"] == "FAIL"
-    assert says in outcome.output
+    assert "got out of the sealed copy" in outcome.output
     assert outcome.code == 1
+
+
+def test_a_connection_that_carries_nothing_is_no_leak() -> None:
+    outcome = command(StandIn(leaks={"tcp"}), "sealed", "--yes")
+
+    assert outcome.verdicts()["sealed"] == "PASS"
+    assert "a bare TCP connection opens, but only to Fly's proxy" in outcome.output
 
 
 def test_a_copy_without_the_rules_fails() -> None:

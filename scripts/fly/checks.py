@@ -95,14 +95,10 @@ def sealed(bench: Bench) -> None:
     probe = bench.inside(copy, PROBE, "net")
     reached = [name for name in ATTEMPT_NAMES if probe[name]["reached"]]
     unclear = [text for name, text in ATTEMPT_NAMES.items() if probe[name].get("unclear")]
-    if reached == ["tcp"]:
-        bench.report(
-            "sealed",
-            "FAIL",
-            "the TCP connection to 1.1.1.1:443 opens although no request or DNS query gets "
-            "through, so the drill in docs/contract.md would report 'not blocked'",
-        )
-    elif reached:
+    failed = [text for name, text in ATTEMPT_NAMES.items() if name not in reached]
+    # Fly's own proxy accepts a bare connection, then drops what is sent. The drill ignores it too.
+    opens = "tcp" in reached
+    if reached and reached != ["tcp"]:
         through = ", ".join(f"{ATTEMPT_NAMES[n]} ({probe[n]['detail']})" for n in reached)
         bench.report("sealed", "FAIL", f"got out of the sealed copy: {through}")
     elif unclear:
@@ -117,7 +113,8 @@ def sealed(bench: Bench) -> None:
         bench.report(
             "sealed",
             "PASS",
-            f"all of these failed from the copy: {', '.join(ATTEMPT_NAMES.values())}",
+            f"all of these failed from the copy: {', '.join(failed)}"
+            + ("; a bare TCP connection opens, but only to Fly's proxy" if opens else ""),
         )
 
     tried = bench.api.exec(copy, ["sh", "-c", "sprite-env policy network delete 2>&1; true"])

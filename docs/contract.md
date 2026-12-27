@@ -133,9 +133,10 @@ never as HTML or Markdown. Every vault page is sent with
 so scripts and styles are files served by the vault. Every response of the vault, and the
 broker's login, ticket and receipt pages, has `Cache-Control: no-store`.
 
-**The isolation drill** makes two attempts, each limited to 3 seconds: open a TCP connection to
-`1.1.1.1:443`, and fetch `https://example.com/`. The result is `blocked` only if both fail. The
-Fly.io checks use the same two.
+**The isolation drill** makes two attempts, each limited to 3 seconds: start an HTTPS connection to
+`1.1.1.1` and to `example.com`. The result is `blocked` only if no server answers either. An answer
+with a certificate that is not trusted still counts. An open TCP connection alone does not:
+Fly.io's own proxy accepts it, then drops what is sent. The Fly.io checks use the same two servers.
 
 ## Receipt
 

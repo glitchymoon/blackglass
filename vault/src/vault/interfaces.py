@@ -166,7 +166,7 @@ class PageRenderer(Protocol):
 @dataclass(frozen=True)
 class DrillResult:
     blocked: bool
-    """True only if every attempt failed. A timeout counts as failed."""
+    """True only if no attempt got an answer. A timeout counts as none."""
 
 
 class IsolationDrill(Protocol):

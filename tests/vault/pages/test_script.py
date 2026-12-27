@@ -50,7 +50,7 @@ def test_the_isolation_button_posts_the_csrf_token() -> None:
     [
         (
             {"status": 200, "body": '{"blocked": true}'},
-            "Blocked. Both attempts to connect out failed.",
+            "Blocked. Both attempts to reach the internet failed.",
         ),
         (
             {"status": 200, "body": '{"blocked": false}'},
