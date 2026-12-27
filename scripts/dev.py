@@ -60,6 +60,8 @@ def main(app: str) -> None:
         host=settings.host,
         port=port,
         reload=True,
+        # Open AI connections would otherwise hold up a stop, and with it the removal of vaults.
+        timeout_graceful_shutdown=5,
         reload_dirs=[str(ROOT / app / "src"), str(ROOT / "contracts" / "src")],
     )
 

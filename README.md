@@ -3,8 +3,8 @@
 Employees use their own AI tool on confidential files, and the AI sees only text the employee
 approved.
 
-**Status: early scaffold.** The two services start and answer `GET /health`. None of the
-behaviour described above is built yet, so do not use this with real data.
+**Status: hackathon prototype.** The broker's parts are built and joined; the vault's are being
+joined. Nothing has run on Fly.io or Box yet, so do not use this with real data.
 
 ## Design
 
@@ -27,7 +27,8 @@ just check
 just dev
 ```
 
-`just dev` prints the address of each service. See [CONTRIBUTING.md](CONTRIBUTING.md).
+`just dev` needs the settings in [.env.example](.env.example) and prints the address of each
+service. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
