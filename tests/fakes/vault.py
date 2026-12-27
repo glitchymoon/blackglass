@@ -65,6 +65,9 @@ def is_usable(request: IngestRequest) -> bool:
 
 
 class FakeVault:
+    takes_any_document = False
+    """For tests of uploads. The counts on the receipt are then still those of the sample."""
+
     def __init__(self, token: str, clock: Callable[[], datetime] = utc_now) -> None:
         self._clock = clock
         self._expires_at = clock() + LIFETIME
@@ -120,7 +123,9 @@ class FakeVault:
             if not is_usable(body):
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT)
             # The canned counts and leak rules only fit the sample, so fail loudly on anything else.
-            assert body.document.decode() == samples.read("contract.txt"), "use the demo contract"
+            if not self.takes_any_document:
+                sample = samples.read("contract.txt")
+                assert body.document.decode() == sample, "use the demo contract"
             self.ingested = body
             self._status = SessionStatus.IN_REVIEW
 

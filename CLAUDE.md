@@ -7,7 +7,7 @@ approved. This is a hackathon prototype that has not run on Fly.io or Box yet.
 
 | Path | What it is |
 | --- | --- |
-| `broker/` | MCP endpoint, login, file fetch, vault lifecycle. Never opens document text. |
+| `broker/` | MCP endpoint, login, file fetch, vault lifecycle. Never opens document text, except to check a demo upload is plain text. |
 | `vault/` | Sealed, one per session. Detects and masks, serves review, restores names. |
 | `contracts/` | The only code both import: the API contract. |
 | `docs/contract.md` | API rules, status flow, and who owns which files. Read it first. |

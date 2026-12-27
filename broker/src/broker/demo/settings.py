@@ -14,7 +14,13 @@ class DemoSettings(BaseSettings):
     )
 
     enabled: bool = False
-    """Lets anyone who can reach the broker open a vault, for the sample only."""
+    """Lets anyone who can reach the broker open a vault, with the sample in it."""
+
+    upload_enabled: bool = False
+    """Also lets them upload a text of their own. Does nothing unless `enabled` is set too.
+
+    Leave it off in deployment until the Fly.io checks have proved that vaults are sealed.
+    """
 
     max_sessions: int = Field(default=1, ge=1)
     """How many people can try it at once."""

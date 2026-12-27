@@ -5,6 +5,7 @@ import base64
 import contextlib
 import logging
 from collections import deque
+from collections.abc import AsyncGenerator, Sequence
 from time import monotonic
 from typing import Final
 from uuid import UUID, uuid4
@@ -17,6 +18,7 @@ from broker.interfaces import (
     DocumentSource,
     Session,
     SessionStore,
+    SourceDocument,
     TicketSigner,
     VaultAccess,
     VaultClient,
@@ -106,6 +108,11 @@ def load_company_terms(settings: McpSettings) -> tuple[CompanyTerm, ...]:
     raise ValueError("The company terms file is not valid.")
 
 
+def _log_failure(error: Exception) -> None:
+    # Only the type: the message can hold anything, including document text.
+    logger.error("Could not open a session: %s", type(error).__name__)
+
+
 class SessionService:
     def __init__(
         self,
@@ -133,6 +140,32 @@ class SessionService:
     ) -> ReviewLink:
         """Open a session. A caller that must follow its vault even on failure picks a new ID."""
         session_id = session_id or uuid4()
+        async with self._place(session_id, employee_id):
+            document = await self._fetch(employee_id, description)
+            await self._open(session_id, employee_id, task, document.content, self._terms)
+        return self._link(session_id)
+
+    async def open_upload(
+        self,
+        employee_id: str,
+        content: bytes,
+        task: str,
+        *,
+        names: Sequence[CompanyTerm],
+        session_id: UUID,
+    ) -> ReviewLink:
+        """Open a session for bytes that a person sent. Never offer this to an AI tool.
+
+        Only `names` are hidden by name. With the company's own list, a stranger could find out
+        who is on it by uploading guesses.
+        """
+        async with self._place(session_id, employee_id):
+            await self._open(session_id, employee_id, task, content, names)
+        return self._link(session_id)
+
+    @contextlib.asynccontextmanager
+    async def _place(self, session_id: UUID, employee_id: str) -> AsyncGenerator[None]:
+        """Hold one of the employee's places while a session opens, or refuse."""
         sessions = await self._store.list_all()
         # No await from here to the reservation, or two calls could both take the last place.
         taken = {s.session_id for s in sessions if s.employee_id == employee_id}
@@ -149,12 +182,11 @@ class SessionService:
         misses.append(started_at)
         self._opening[session_id] = employee_id
         try:
-            await self._open(session_id, employee_id, description, task)
+            yield
         finally:
             del self._opening[session_id]
         with contextlib.suppress(ValueError):  # a slow start can outlive its own entry
             misses.remove(started_at)
-        return ReviewLink(session_id=str(session_id), approval_url=self._approval_url(session_id))
 
     async def approved_context(self, employee_id: str, session_id: str) -> ApprovedContext:
         session = await self._own_session(employee_id, session_id)
@@ -188,22 +220,39 @@ class SessionService:
             status=SessionStatus.ANSWERED, approval_url=self._approval_url(session.session_id)
         )
 
-    async def _open(self, session_id: UUID, employee_id: str, description: str, task: str) -> None:
+    async def _fetch(self, employee_id: str, description: str) -> SourceDocument:
         failed = NO_SOURCE
         try:
             document = await self._source.fetch(employee_id, description)
             if document is not None:
-                failed = NOT_OPENED
-                await self._start_vault(session_id, employee_id, task, document.content)
-                return
+                return document
             failed = NO_MATCH
         except Exception as error:
-            # Only the type: the message can hold anything, including document text.
-            logger.error("Could not open a session: %s", type(error).__name__)
+            _log_failure(error)
         raise ToolError(failed)
 
+    async def _open(
+        self,
+        session_id: UUID,
+        employee_id: str,
+        task: str,
+        content: bytes,
+        terms: Sequence[CompanyTerm],
+    ) -> None:
+        try:
+            await self._start_vault(session_id, employee_id, task, content, terms)
+            return
+        except Exception as error:
+            _log_failure(error)
+        raise ToolError(NOT_OPENED)
+
     async def _start_vault(
-        self, session_id: UUID, employee_id: str, task: str, content: bytes
+        self,
+        session_id: UUID,
+        employee_id: str,
+        task: str,
+        content: bytes,
+        terms: Sequence[CompanyTerm],
     ) -> None:
         started = False
         try:
@@ -214,7 +263,7 @@ class SessionService:
                 employee_id=employee_id,
                 task=task,
                 document=base64.b64encode(content),
-                company_terms=self._terms,
+                company_terms=tuple(terms),
                 ticket_public_key=self._signer.public_key_pem,
             )
             await self._vaults.ingest(vault, request)
@@ -275,6 +324,9 @@ class SessionService:
         # The vault may have been destroyed since the session was looked up.
         await self._own_session(session.employee_id, str(session.session_id))
         raise ToolError(NO_ANSWER_FROM_VAULT)
+
+    def _link(self, session_id: UUID) -> ReviewLink:
+        return ReviewLink(session_id=str(session_id), approval_url=self._approval_url(session_id))
 
     def _approval_url(self, session_id: UUID) -> str:
         return f"{self._settings.public_url}/sessions/{session_id}"

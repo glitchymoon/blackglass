@@ -274,6 +274,8 @@ def main() -> None:
                 # Vaults share one host name here, so a second one would take the first's cookie.
                 "BROKER_MCP_MAX_SESSIONS_PER_EMPLOYEE": "1",
                 "BROKER_DEMO_ENABLED": str(has_page),
+                # Vaults are not sealed here, but nothing leaves this computer either.
+                "BROKER_DEMO_UPLOAD_ENABLED": str(has_page),
                 "BROKER_DEMO_ANSWER_FILE": str(DEMO / "answer.txt"),
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
@@ -281,7 +283,7 @@ def main() -> None:
         services, sprites = local_services(Path(folder), files)
         app = create_app(services)
         page = f"""
-Open {url} in Chrome and press the button. No login or AI tool is needed.
+Open {url} in Chrome and press a button. No login or AI tool is needed.
 
 Or use your own AI tool:
 """

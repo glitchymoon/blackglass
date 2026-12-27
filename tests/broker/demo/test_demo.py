@@ -64,6 +64,26 @@ class Visitor:
         headers = {**self._headers(), "Sec-Fetch-Site": site}
         return self._keep(await self.client.post("/demo", headers=headers))
 
+    async def upload(
+        self,
+        content: bytes = b"Hello.",
+        name: str = "note.txt",
+        *,
+        site: str = "same-origin",
+        **names: str,
+    ) -> httpx2.Response:
+        headers = {**self._headers(), "Sec-Fetch-Site": site}
+        files = {"document": (name, content, "text/plain")}
+        response = await self.client.post("/demo/upload", files=files, data=names, headers=headers)
+        return self._keep(response)
+
+    async def upload_raw(
+        self, body: bytes | AsyncGenerator[bytes], content_type: str
+    ) -> httpx2.Response:
+        """Send a body as it is. A generator goes in chunks, without a size."""
+        headers = {**self._headers(), "Sec-Fetch-Site": "same-origin", "Content-Type": content_type}
+        return self._keep(await self.client.post("/demo/upload", content=body, headers=headers))
+
     async def log_in(self, employee_id: str, next_path: str) -> httpx2.Response:
         form = {"employee_id": employee_id, "password": PASSWORDS[employee_id], "next": next_path}
         headers = {**self._headers(), "Sec-Fetch-Site": "same-origin"}
