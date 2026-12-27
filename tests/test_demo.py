@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import demo
 
 
@@ -42,7 +44,43 @@ def test_the_demo_starts_beside_an_unfilled_env_file(tmp_path: Path) -> None:
         assert process.stdout.readline() == "\n"
         assert process.stdout.readline().startswith(f"Open http://localhost:{port} ")
         process.send_signal(signal.SIGTERM)
-        assert process.wait(20) == 0
+        output, _ = process.communicate(timeout=20)
+        assert process.returncode == 0, output
     finally:
         process.kill()
         process.communicate()
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_stop_while_the_server_starts_is_kept_for_it(number: signal.Signals) -> None:
+    code = f"""
+import asyncio, os, signal, uvicorn, demo
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a background job ignores it
+signal.signal(signal.SIGTERM, demo.leave)
+signal.signal(signal.SIGHUP, demo.hang_up)
+
+async def app(scope, receive, send):
+    raise AssertionError
+
+def loop_factory():
+    os.kill(os.getpid(), {number:d})  # the loop is about to start, and Uvicorn is not ready yet
+    return asyncio.new_event_loop()
+
+config = uvicorn.Config(app, port=0, lifespan="off", log_level="info")
+config.get_loop_factory = lambda: loop_factory
+signal.pthread_sigmask(signal.SIG_BLOCK, demo.STOP_SIGNALS)
+try:
+    demo.Server(config).run()
+except KeyboardInterrupt:
+    pass
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=demo.ROOT / "scripts",
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "Finished server process" in done.stderr, "it stopped in order"

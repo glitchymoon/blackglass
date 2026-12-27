@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from ipaddress import IPv4Address
@@ -47,6 +47,7 @@ DEMO: Final = ROOT / "demo"
 VAULT: Final = ROOT / "scripts" / "demo_vault.py"
 EMPLOYEE: Final = "employee-1"
 _STOP_SECONDS: Final = 5
+STOP_SIGNALS: Final = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def make_certificate(folder: Path) -> tuple[Path, Path]:
@@ -243,6 +244,20 @@ def hang_up(_number: int, _frame: FrameType | None) -> None:
     signal.raise_signal(signal.SIGTERM)
 
 
+class Server(uvicorn.Server):
+    """Start it with the stop signals blocked.
+
+    Before Uvicorn takes the signals over, one would raise `SystemExit` inside the event loop, which
+    can then hang instead of stopping. A blocked signal waits, and Uvicorn stops in order.
+    """
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        with super().capture_signals():
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+            yield
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="just demo", description=__doc__)
     parser.add_argument("--files", type=Path, help="use the .txt and .md files in this folder")
@@ -302,14 +317,17 @@ This login works until you stop the demo with Ctrl-C.
             flush=True,
         )
         try:
-            # An AI tool keeps its connection open, so a stop must not wait for it.
-            uvicorn.run(
+            config = uvicorn.Config(
                 app,
                 host="127.0.0.1",
                 port=port,
                 log_level="warning",
+                # An AI tool keeps its connection open, so a stop must not wait for it.
                 timeout_graceful_shutdown=_STOP_SECONDS,
             )
+            signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+            with contextlib.suppress(KeyboardInterrupt):
+                Server(config).run()
         finally:
             # A second Ctrl-C skips the broker's own cleanup.
             for vault in sprites.vaults.values():
