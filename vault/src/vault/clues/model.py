@@ -9,7 +9,7 @@ import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vault.interfaces import Reason
 
@@ -18,6 +18,8 @@ __all__ = ["ModelError", "ask_model", "without_markers"]
 _HOST = "127.0.0.1"
 # Far more than a full answer needs.
 _MAX_RESPONSE_BYTES = 200_000
+_HEADER_NAME = re.compile(rb"[\w!#$%&'*+.^`|~-]+")
+_HEADER_VALUE = re.compile(rb"[\t\x20-\x7e\x80-\xff]*")
 
 # No sample phrases here: a model this small copies them into its answer instead of reading.
 _INSTRUCTIONS = f"""\
@@ -47,12 +49,18 @@ _REMINDER = (
 )
 
 
+# Pydantic otherwise keeps short strings, such as quotes, for as long as the process runs.
+_FORGET = ConfigDict(cache_strings=False)
+
+
 class _Clue(BaseModel):
     quote: str
     reason: Literal[Reason.ONLY_ONE, Reason.UNUSUAL_DETAIL]
 
 
 class _Answer(BaseModel):
+    model_config = _FORGET
+
     clues: list[_Clue] = Field(max_length=10)
 
 
@@ -67,6 +75,8 @@ class _Choice(BaseModel):
 
 
 class _Response(BaseModel):
+    model_config = _FORGET
+
     choices: list[_Choice] = Field(min_length=1)
 
 
@@ -147,12 +157,10 @@ async def _post(port: int, body: bytes) -> bytes:
         raise ModelError("the model server did not answer 200")
     for header in headers:
         # A name, then printable text. Stray control characters could hide another header.
-        parts = re.fullmatch(
-            rb"([\w!#$%&'*+.^`|~-]+):[ \t]*([\t\x20-\x7e\x80-\xff]*?)[ \t]*", header
-        )
-        if not parts:
+        name, colon, value = header.partition(b":")
+        if not (colon and _HEADER_NAME.fullmatch(name) and _HEADER_VALUE.fullmatch(value)):
             raise ModelError("the model server's answer is not HTTP")
-        name, value = parts.groups()
+        value = value.strip(b" \t")
         # HTTP/1.0 has no chunks. A server may also leave the length out and just close.
         if name.lower() == b"transfer-encoding":
             raise ModelError("the model server's answer is in chunks")
