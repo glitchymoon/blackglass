@@ -220,8 +220,8 @@ class McpConnector:
                 Field(
                     min_length=1,
                     max_length=500,
-                    description="Which file you mean: its title, type or parties. Describe only "
-                    "the file, not what you want to do with it.",
+                    description="Which file you mean, in a few words: its title, type or parties. "
+                    "Describe only the file, not what you want to do with it.",
                 ),
             ],
             task: Annotated[

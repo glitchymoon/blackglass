@@ -77,6 +77,15 @@ def test_other_accounts_on_the_machine_cannot_read_the_file(
     assert path.stat().st_mode & 0o777 == 0o600
 
 
+def test_a_file_others_could_read_becomes_private(path: Path) -> None:
+    path.touch()
+    path.chmod(0o644)
+
+    SqliteReceiptStore(path).open().close()
+
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
 def test_an_unknown_session_has_no_receipt(store: SqliteReceiptStore) -> None:
     asyncio.run(store.save(make_receipt()))
 

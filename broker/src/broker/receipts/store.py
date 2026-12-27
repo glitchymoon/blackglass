@@ -22,6 +22,7 @@ class SqliteReceiptStore:
         """Open the file, and create it if it is new. A closed store can be opened again."""
         # Receipts name employees, so other accounts on this machine must not read the file.
         self._path.touch(mode=0o600)
+        self._path.chmod(0o600)  # `touch` leaves the mode of an existing file alone
         connection = sqlite3.connect(self._path, check_same_thread=False)
         try:
             with connection:

@@ -5,8 +5,8 @@ import httpx2
 import pytest
 from tests.broker.vaults.support import BODY, NAME, ORIGIN, OTHER, OTHER_NAME, SID, Harness
 
-from broker.vaults import VaultLifecycleError, vault_lifespan
-from contracts import SessionStatus
+from broker.vaults import VaultLifecycleError, lifecycle, vault_lifespan
+from contracts import Receipt, SessionStatus
 
 _FOREIGN_NAMES = [
     "bg-v-template",
@@ -104,8 +104,8 @@ def test_35_minute_cap_including_abandoned_handoff(store_session: bool) -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("readable", [True, False])
-def test_the_age_limit_keeps_the_latest_receipt(readable: bool) -> None:
+@pytest.mark.parametrize("unreadable", ["nothing", "receipt", "both"])
+def test_the_age_limit_keeps_the_latest_receipt(unreadable: str) -> None:
     async def scenario() -> None:
         h = Harness()
         await h.manager.startup()
@@ -113,12 +113,67 @@ def test_the_age_limit_keeps_the_latest_receipt(readable: bool) -> None:
         h.vault.status = SessionStatus.IN_REVIEW
         await h.watcher.sweep()
         h.vault.status = SessionStatus.APPROVED
-        h.vault.receipt_unavailable = not readable
+        h.vault.receipt_unavailable = unreadable != "nothing"
+        h.vault.release_unavailable = unreadable == "both"
         h.clock.advance(2100)
         await h.watcher.sweep()
         assert h.fly.events == ["save", "delete", "remove"]
-        latest = SessionStatus.APPROVED if readable else SessionStatus.IN_REVIEW
+        latest = SessionStatus.IN_REVIEW if unreadable == "both" else SessionStatus.APPROVED
         assert h.receipts.data[SID].status == latest
+
+    asyncio.run(scenario())
+
+
+def test_a_vault_that_disappears_leaves_its_last_receipt() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = SessionStatus.APPROVED
+        await h.watcher.sweep()
+        h.fly.records.clear()
+        await h.watcher.sweep()
+        assert h.receipts.data[SID].status == SessionStatus.APPROVED
+        assert not h.sessions.data
+
+    asyncio.run(scenario())
+
+
+def test_a_receipt_is_saved_again_when_the_vault_is_still_there() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.manager.startup()
+        await h.open_session()
+        h.vault.status = SessionStatus.CLOSED
+        await h.watcher.sweep()
+        h.clock.advance(10)
+        h.receipts.unavailable = True
+        h.fly.failed_deletes = 1
+        await h.watcher.sweep()
+        assert SID in h.sessions.data
+        h.receipts.unavailable = False
+        await h.watcher.sweep()
+        assert h.receipts.data[SID].status == SessionStatus.CLOSED
+        assert not h.sessions.data
+
+    asyncio.run(scenario())
+
+
+def test_a_stuck_receipt_store_does_not_hold_up_deletion_at_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(lifecycle, "_SHUTDOWN_RECEIPTS_TIMEOUT", 0.05)
+        h = Harness()
+
+        async def stuck(_receipt: Receipt) -> None:
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(h.receipts, "save", stuck)
+        async with asyncio.timeout(1):
+            async with vault_lifespan(h.manager, h.sessions, h.vault, h.receipts):
+                await h.open_session()
+        assert not h.fly.records
 
     asyncio.run(scenario())
 
@@ -260,7 +315,7 @@ def test_failed_delete_is_retried_even_if_inventory_fails(mode: str) -> None:
         assert not h.fly.records
         assert not h.sessions.data
         if mode == "final":
-            assert h.fly.events.count("save") == 1
+            assert h.fly.events.count("save") == 2
 
     asyncio.run(scenario())
 
@@ -302,7 +357,7 @@ def test_session_stays_until_background_deletion_finishes() -> None:
         assert NAME in h.fly.records
         assert h.fly.events == ["save", "delete"]
         await h.watcher.sweep()
-        assert h.fly.events == ["save", "delete", "delete", "remove"]
+        assert h.fly.events == ["save", "delete", "save", "delete", "remove"]
         assert not h.sessions.data
         assert not h.fly.records
 

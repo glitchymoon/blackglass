@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import logging
 from collections import deque
 from time import monotonic
@@ -31,7 +32,9 @@ logger = logging.getLogger(__name__)
 POLL_SECONDS: Final = 2.0
 _DESTROY_TIMEOUT: Final = 30.0
 # A match tells the AI tool that a file has those words in its title, and the title can name a
-# company that masking would hide. So wrong guesses are limited, per employee.
+# company that masking would hide. So requests that open no session are limited, per employee.
+# That includes one cancelled on the way, which only a right guess gives time for. This slows
+# guessing down; it cannot rule it out.
 MAX_MISSES: Final = 10
 _MISSES_KEPT_SECONDS: Final = 10 * 60
 _WAITING: Final = frozenset({SessionStatus.PREPARING, SessionStatus.IN_REVIEW})
@@ -41,11 +44,11 @@ NO_SESSION: Final = (
     "call request_document again."
 )
 NO_MATCH: Final = (
-    "No single file matched the description. Describe the file more precisely, by its title, "
+    "No single file matched the description. Describe the file in a few words, by its title, "
     "type or parties, or ask the employee which file they mean."
 )
 TOO_MANY_MISSES: Final = (
-    "Too many descriptions matched no file. Ask the employee for the file's exact title, and try "
+    "Too many requests opened no session. Ask the employee for the file's exact title, and try "
     "again in ten minutes."
 )
 TOO_MANY: Final = (
@@ -138,11 +141,16 @@ class SessionService:
             misses.popleft()
         if len(misses) >= MAX_MISSES:
             raise ToolError(TOO_MANY_MISSES)
+        # Counted first and taken back on success, so calls made at once cannot pass the limit.
+        started_at = monotonic()
+        misses.append(started_at)
         self._opening[session_id] = employee_id
         try:
             await self._open(session_id, employee_id, description, task)
         finally:
             del self._opening[session_id]
+        with contextlib.suppress(ValueError):  # a slow start can outlive its own entry
+            misses.remove(started_at)
         return ReviewLink(session_id=str(session_id), approval_url=self._approval_url(session_id))
 
     async def approved_context(self, employee_id: str, session_id: str) -> ApprovedContext:
@@ -185,7 +193,6 @@ class SessionService:
                 failed = NOT_OPENED
                 await self._start_vault(session_id, employee_id, task, document.content)
                 return
-            self._misses[employee_id].append(monotonic())
             failed = NO_MATCH
         except Exception as error:
             # Only the type: the message can hold anything, including document text.

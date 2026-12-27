@@ -25,6 +25,7 @@ _READY_TIMEOUT: Final = 30.0
 _CLEANUP_TIMEOUT: Final = 60.0
 _SESSION_TIMEOUT: Final = 2.0
 _INVENTORY_TIMEOUT: Final = 12.0
+_SHUTDOWN_RECEIPTS_TIMEOUT: Final = 7.0
 _FINAL: Final = frozenset(
     {SessionStatus.CLOSED, SessionStatus.REJECTED, SessionStatus.EXPIRED, SessionStatus.FAILED}
 )
@@ -297,8 +298,12 @@ class VaultWatcher:
                     else created_at is not None and self._clock.time() - created_at >= _MAX_AGE
                 )
                 if name in manager.fleet.pending or expired:
-                    if session_id is not None and name not in manager.fleet.pending:
-                        await self._keep_last_receipt(session_id)
+                    if session_id is not None:
+                        if name in manager.fleet.pending:
+                            # Again, in case it could not be saved before the first attempt.
+                            await self._save_receipt(session_id)
+                        else:
+                            await self._keep_last_receipt(session_id)
                     if await manager.fleet.delete(name) and session_id is not None:
                         await self._remove(session_id)
                 elif session_id is not None:
@@ -331,6 +336,7 @@ class VaultWatcher:
             and not await manager.fleet.sprites.exists(name)
         ):
             manager.fleet.forget(name)
+            await self._save_receipt(session_id)
             await self._remove(session_id)
             return
         if await self._status(session) in _FINAL:
@@ -358,10 +364,14 @@ class VaultWatcher:
                 self._receipt_seen[session.session_id] = receipt
             return receipt.status
         try:
-            return (await _bounded(self._vault.release(session.vault))).status
+            status = (await _bounded(self._vault.release(session.vault))).status
         except Exception:
             _LOG.warning("Could not read a vault's status.")
             return None
+        # An older receipt must not deny an approval that the vault has since reported.
+        if seen := self._receipt_seen.get(session.session_id):
+            self._receipt_seen[session.session_id] = seen.model_copy(update={"status": status})
+        return status
 
     async def _save_receipt(self, session_id: UUID) -> None:
         receipt = self._receipt_seen.get(session_id)
@@ -409,6 +419,9 @@ async def vault_lifespan(
         watching.cancel()
         try:
             await asyncio.gather(watching, return_exceptions=True)
-            await watcher.keep_open_receipts()
+            async with asyncio.timeout(_SHUTDOWN_RECEIPTS_TIMEOUT):
+                await watcher.keep_open_receipts()
+        except TimeoutError:
+            _LOG.warning("Could not keep every receipt during shutdown.")
         finally:
             await manager.shutdown()

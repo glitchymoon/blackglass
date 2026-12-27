@@ -15,6 +15,8 @@ _GRAMMAR: Final = """
 _REQUEST: Final = "fetch find get give need open read review show summarise summarize want"
 _VAGUE: Final = "client copy current latest newest recent"
 _FILE_TALK: Final = "doc docs document documents file files text"
+# One description must not test a long list of names at once.
+_MAX_EXTRA_WORDS: Final = 12
 _COMMON_WORDS: Final = frozenset(f"{_GRAMMAR} {_REQUEST} {_VAGUE} {_FILE_TALK}".split())
 
 
@@ -28,13 +30,15 @@ def best_match(description: str, names: Sequence[str]) -> int | None:
     """Return the index of the one name sharing the most words, or None if none or several do.
 
     One side's words must all be on the other: "Globex contract" must not find "Acme contract".
+    A description with many words that the name lacks does not match it either.
     """
     wanted = _words(description)
     scores: list[int] = []
     for name in names:
         words = _words(PurePosixPath(name).stem)
         shared = wanted & words
-        scores.append(len(shared) if shared in (wanted, words) else 0)
+        fits = shared in (wanted, words) and len(wanted - words) <= _MAX_EXTRA_WORDS
+        scores.append(len(shared) if fits else 0)
     best = max(scores, default=0)
     if best == 0 or scores.count(best) != 1:
         return None

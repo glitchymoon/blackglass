@@ -5,6 +5,7 @@ import gc
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -139,6 +140,29 @@ def test_wrong_guesses_at_a_title_run_out(monkeypatch: pytest.MonkeyPatch) -> No
             await request(other)
             now[0] += 601
             await request(ai)
+
+    asyncio.run(run())
+
+
+def test_cancelled_requests_count_as_guesses_and_opened_ones_do_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service, "MAX_MISSES", 2)
+
+    async def run() -> None:
+        async with Harness().serving() as broker, broker.ai() as ai, broker.ai(TWO) as other:
+            for _ in range(2):
+                # Only a right guess gets as far as a vault, so stopping here would tell.
+                stall = Stall(broker, "create")
+                await abandon(stall.reached, request(ai))
+                await eventually(lambda: not broker.manager.live)
+            broker.manager.before_ready = None
+            said = await refusal(ai, "request_document", description="Acme", task="Check.")
+            assert said == service.TOO_MANY_MISSES
+
+            for _ in range(3):
+                session_id = await request(other)
+                await broker.store.remove(UUID(session_id))
 
     asyncio.run(run())
 

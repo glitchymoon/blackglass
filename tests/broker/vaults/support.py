@@ -212,11 +212,15 @@ class Vault:
         self.receipt_id = SID
         self.receipt_employee = "employee-1"
         self.receipt_unavailable = False
+        self.release_unavailable = False
 
     async def release(self, vault: VaultAccess) -> ReleaseResponse:
         self.release_calls.append(vault)
         await self._reach(vault)
-        return ReleaseResponse(status=self.status)
+        if self.release_unavailable:
+            raise VaultUnavailableError(BODY)
+        text = "Approved." if self.status == SessionStatus.APPROVED else None
+        return ReleaseResponse(status=self.status, text=text)
 
     async def receipt(self, vault: VaultAccess) -> Receipt:
         self.calls.append(vault)
