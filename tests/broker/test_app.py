@@ -21,6 +21,12 @@ def test_internal_notes_stay_out_of_openapi() -> None:
     assert "Liveness only" not in operation["description"]
 
 
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_no_page_loads_scripts_from_another_site(path: str) -> None:
+    with TestClient(create_base_app()) as client:
+        assert client.get(path).status_code == 404
+
+
 def test_validation_error_does_not_echo_input() -> None:
     class Body(BaseModel):
         count: int
