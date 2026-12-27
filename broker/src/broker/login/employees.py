@@ -1,11 +1,17 @@
 from typing import Annotated, Any, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from broker.login.hashing import PASSWORD_HASH_PATTERN, TOKEN_HASH_PATTERN
 
 EMPLOYEE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+VISITOR_PREFIX = "visitor-"
+"""Starts the ID of everyone who tries the demo without a login. No employee's ID can."""
+
+
+def is_visitor(employee_id: str) -> bool:
+    return employee_id.startswith(VISITOR_PREFIX)
 
 
 class Employee(BaseModel):
@@ -14,6 +20,13 @@ class Employee(BaseModel):
     id: str = Field(pattern=EMPLOYEE_ID_PATTERN)
     password_hash: str = Field(pattern=PASSWORD_HASH_PATTERN, repr=False)
     mcp_token_hash: str = Field(pattern=TOKEN_HASH_PATTERN, repr=False)
+
+    @field_validator("id")
+    @classmethod
+    def _refuse_visitors(cls, value: str) -> str:
+        if is_visitor(value):
+            raise ValueError("IDs that start with visitor- are kept for visitors of the demo")
+        return value
 
     @model_validator(mode="before")
     @classmethod

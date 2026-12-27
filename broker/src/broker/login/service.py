@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, status
 
-from broker.login.employees import Employee
+from broker.login.employees import Employee, is_visitor
 from broker.login.guesses import GuessLimiter
 from broker.login.hashing import hash_token, password_matches, random_password_hash
 
@@ -139,6 +139,16 @@ class PasswordLogin:
 
         limiter.forget(key)
         return SignedIn(session=self._start(employee.id), known_browser=proof)
+
+    def sign_in_visitor(self, visitor_id: str) -> str:
+        """Start a login that needed no password, and return its cookie.
+
+        Raises:
+            ValueError: The ID could be an employee's.
+        """
+        if not is_visitor(visitor_id):
+            raise ValueError("only a visitor can log in without a password")
+        return self._start(visitor_id)
 
     def sign_out(self, request: Request) -> None:
         self._sessions.pop(request.cookies.get(SESSION_COOKIE, ""), None)

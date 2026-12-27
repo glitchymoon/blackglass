@@ -1,0 +1,161 @@
+"""Opens a session for each visitor, and answers it in place of an AI tool."""
+
+import asyncio
+import logging
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from time import monotonic
+from typing import Final
+from uuid import UUID
+
+from mcp.server.mcpserver.exceptions import ToolError
+
+from broker.demo.settings import DemoSettings
+from broker.interfaces import SessionStore
+from broker.login.guesses import GuessLimiter
+from broker.mcp.service import TOO_MANY, SessionService
+from contracts import SessionStatus
+
+logger = logging.getLogger(__name__)
+
+TASK: Final = "List the main risks in this contract."
+LABEL: Final = "Example answer, written in advance for this sample. No AI was used."
+_STARTS_PER_ADDRESS: Final = 5
+_POLL_SECONDS: Final = 2.0
+# No vault gets older than this.
+_MAX_SECONDS: Final = 35 * 60
+# Finished ones are kept only to lead a visitor to their receipt.
+_MAX_FINISHED: Final = 100
+_FINAL: Final = frozenset(
+    {SessionStatus.CLOSED, SessionStatus.REJECTED, SessionStatus.EXPIRED, SessionStatus.FAILED}
+)
+
+
+class Stage(Enum):
+    OPENING = auto()
+    OPEN = auto()
+    ENDING = auto()
+    """The review is over, but its vault is still being removed."""
+    ENDED = auto()
+    FAILED = auto()
+    """The session never opened."""
+
+
+class Refusal(Enum):
+    FULL = auto()
+    STILL_ENDING = auto()
+    TOO_OFTEN = auto()
+
+
+@dataclass
+class Trial:
+    task: asyncio.Task[None] = field(init=False)
+    session_id: UUID | None = None
+    too_many_open: bool = False
+
+    def stage(self, open_ids: set[UUID]) -> Stage:
+        if not self.task.done():
+            return Stage.OPENING if self.session_id is None else Stage.OPEN
+        if self.session_id is None:
+            return Stage.FAILED
+        return Stage.ENDING if self.session_id in open_ids else Stage.ENDED
+
+
+class Trials:
+    """Each person has one trial at a time. Run `lifespan` inside that of the vaults."""
+
+    def __init__(
+        self,
+        settings: DemoSettings,
+        service: SessionService,
+        sessions: SessionStore,
+        *,
+        home_url: str,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        self._settings = settings
+        self._service = service
+        self._sessions = sessions
+        self._limiter = GuessLimiter(_STARTS_PER_ADDRESS, clock)
+        self._trials: dict[str, Trial] = {}
+        self._answer = ""
+        if settings.enabled:
+            prepared = settings.answer_file.read_text(encoding="utf-8").strip()
+            # The vault's last page has no way back, and no page of the broker comes after it.
+            way_back = f"After Finish, open {home_url} for your receipt or to start again."
+            self._answer = f"{LABEL}\n\n{prepared}\n\n{way_back}"
+
+    @asynccontextmanager
+    async def lifespan(self) -> AsyncGenerator[None]:
+        try:
+            yield
+        finally:
+            tasks = [trial.task for trial in self._trials.values()]
+            for task in tasks:
+                task.cancel()
+            # One still opening its session first removes the vault it had begun.
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self._trials.clear()
+
+    async def find(self, person: str) -> tuple[Stage, Trial] | None:
+        open_ids = await self._open_ids()
+        trial = self._trials.get(person)
+        return trial and (trial.stage(open_ids), trial)
+
+    async def start(self, person: str, address: str, *, logged_in: bool) -> Refusal | None:
+        """Give this person a trial, or leave them the one they have.
+
+        Someone who still needs a login counts as a start even then, because each login takes up
+        memory.
+        """
+        open_ids = await self._open_ids()
+        # No await from here to the end, or two visitors could both take the last place.
+        stages = {key: trial.stage(open_ids) for key, trial in self._trials.items()}
+        own = stages.get(person)
+        if own is Stage.ENDING:
+            return Refusal.STILL_ENDING
+        returning = own in (Stage.OPENING, Stage.OPEN)
+        finished = [key for key, stage in stages.items() if stage in (Stage.ENDED, Stage.FAILED)]
+        if not returning and len(stages) - len(finished) >= self._settings.max_sessions:
+            return Refusal.FULL
+        if not (returning and logged_in) and not self._limiter.allow(address):
+            return Refusal.TOO_OFTEN
+        if not returning:
+            for key in finished[:-_MAX_FINISHED]:
+                del self._trials[key]
+            # Taken out first, so that the newest is always last.
+            self._trials.pop(person, None)
+            trial = self._trials[person] = Trial()
+            trial.task = asyncio.create_task(self._run(person, trial))
+        return None
+
+    async def _open_ids(self) -> set[UUID]:
+        return {session.session_id for session in await self._sessions.list_all()}
+
+    async def _run(self, person: str, trial: Trial) -> None:
+        try:
+            async with asyncio.timeout(_MAX_SECONDS):
+                link = await self._service.request_document(person, self._settings.document, TASK)
+                trial.session_id = UUID(link.session_id)
+                await self._answer_once_approved(person, trial.session_id)
+        except ToolError as error:
+            trial.too_many_open = str(error) == TOO_MANY
+        except Exception as error:
+            # Only the type: the message can hold anything, including document text.
+            logger.error("A demo session stopped early: %s", type(error).__name__)
+
+    async def _answer_once_approved(self, person: str, session_id: UUID) -> None:
+        """Runs until the session is over, because it keeps the visitor's place."""
+        while await self._sessions.get(session_id) is not None:
+            try:
+                context = await self._service.approved_context(person, str(session_id))
+                if context.status in _FINAL:
+                    return
+                if context.status is SessionStatus.APPROVED:
+                    await self._service.submit_answer(person, str(session_id), self._answer)
+            except ToolError:
+                # The vault did not answer, or its session has just ended. The next round tells.
+                pass
+            await asyncio.sleep(_POLL_SECONDS)

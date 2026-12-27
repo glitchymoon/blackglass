@@ -32,7 +32,7 @@ _KNOWN_BROWSER_SECONDS: Final = 90 * 24 * 60 * 60
 _MAX_BODY_BYTES: Final = 8 * 1024
 
 
-async def _require_own_page(
+async def require_own_page(
     site: Annotated[str, Header(alias="Sec-Fetch-Site", include_in_schema=False)] = "",
 ) -> None:
     """Refuse a form posted from any other site.
@@ -43,15 +43,15 @@ async def _require_own_page(
     if site != "same-origin":
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            detail="Open the Blackglass login page in an up-to-date browser and try again.",
+            detail="Open this Blackglass page in an up-to-date browser and try again.",
         )
 
 
-def _go_to(path: str) -> RedirectResponse:
+def go_to(path: str) -> RedirectResponse:
     return RedirectResponse(path, status.HTTP_303_SEE_OTHER, headers={"Cache-Control": "no-store"})
 
 
-def _set_cookie(response: Response, name: str, value: str, seconds: int) -> None:
+def set_cookie(response: Response, name: str, value: str, seconds: int) -> None:
     response.set_cookie(
         name, value, max_age=seconds, path="/", secure=True, httponly=True, samesite="lax"
     )
@@ -67,7 +67,7 @@ def _create_form_router(login: PasswordLogin) -> APIRouter:
         if employee_id is None:
             return render("login.html", next=next_path, problem=None)
         if next_path:
-            return _go_to(next_path)
+            return go_to(next_path)
         return render("signed_in.html", employee_id=employee_id)
 
     async def sign_in(
@@ -104,15 +104,15 @@ def _create_form_router(login: PasswordLogin) -> APIRouter:
             )
         # Only one login per browser: the one it had until now ends.
         login.sign_out(request)
-        response = _go_to(next_path or "/login")
-        _set_cookie(response, SESSION_COOKIE, signed_in.session, SESSION_SECONDS)
-        _set_cookie(response, KNOWN_BROWSER_COOKIE, signed_in.known_browser, _KNOWN_BROWSER_SECONDS)
+        response = go_to(next_path or "/login")
+        set_cookie(response, SESSION_COOKIE, signed_in.session, SESSION_SECONDS)
+        set_cookie(response, KNOWN_BROWSER_COOKIE, signed_in.known_browser, _KNOWN_BROWSER_SECONDS)
         return response
 
     async def sign_out(request: Request) -> Response:
         """End this browser's login."""
         login.sign_out(request)
-        response = _go_to("/login")
+        response = go_to("/login")
         response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
@@ -125,13 +125,13 @@ def _create_form_router(login: PasswordLogin) -> APIRouter:
     router.post(
         "",
         status_code=status.HTTP_303_SEE_OTHER,
-        dependencies=[Depends(_require_own_page)],
+        dependencies=[Depends(require_own_page)],
         summary="Log in",
     )(sign_in)
     router.post(
         "/end",
         status_code=status.HTTP_303_SEE_OTHER,
-        dependencies=[Depends(_require_own_page)],
+        dependencies=[Depends(require_own_page)],
         summary="Log out",
     )(sign_out)
     router.get("/assets/{name}", response_class=FileResponse, summary="Get a script or style")(
@@ -162,7 +162,7 @@ def _create_session_router(
                 "enter.html", form_action=origin, origin=origin, ticket=signer.sign(session)
             )
         if receipt is not None and receipt.employee_id == employee_id:
-            return _go_to(f"/receipts/{wanted}")
+            return go_to(f"/receipts/{wanted}")
         return _not_found()
 
     router = APIRouter(prefix="/sessions", tags=["sessions"])

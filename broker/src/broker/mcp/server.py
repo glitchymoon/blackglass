@@ -173,7 +173,10 @@ class _CheckHeaders:
 
 
 class McpConnector:
-    """The broker's `/mcp` endpoint. Add `route` to the app, and run `lifespan` inside its own."""
+    """The broker's `/mcp` endpoint. Add `route` to the app, and run `lifespan` inside its own.
+
+    Anything else that opens sessions uses `service` too, so that all share its limits.
+    """
 
     def __init__(
         self,
@@ -186,7 +189,7 @@ class McpConnector:
         signer: TicketSigner,
         login: EmployeeLogin,
     ) -> None:
-        service = SessionService(
+        self.service = SessionService(
             settings,
             source=source,
             manager=manager,
@@ -196,7 +199,7 @@ class McpConnector:
         )
         # `log_level=None`: the package would otherwise configure the whole process's logging.
         self._server: MCPServer[Any] = MCPServer("blackglass", log_level=None)
-        self._add_tools(service)
+        self._add_tools(self.service)
         security = TransportSecuritySettings(allowed_hosts=settings.allowed_hosts)
         app = self._server.streamable_http_app(
             streamable_http_path=MCP_PATH, transport_security=security
