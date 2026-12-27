@@ -17,7 +17,8 @@ from contracts import AnswerRequest, Receipt, ReleaseResponse, SessionStatus, Va
 from tests.fakes import samples
 from tests.fakes.broker import FakeBroker
 from tests.fakes.vault import FakeVault
-from tests.vault.session.standins import DemoEngine, Employee, create_vault_app, open_client
+from tests.vault.session.standins import Employee, create_vault_app, open_client
+from vault.engine import MaskingEngine
 
 TOKEN = "fake-broker-token-of-32-characters"  # noqa: S105
 CALLS = [("POST", "/ingest"), ("GET", "/release"), ("POST", "/answer"), ("GET", "/receipt")]
@@ -75,8 +76,7 @@ def vault(request: pytest.FixtureRequest) -> Iterator[VaultUnderTest]:
             yield VaultUnderTest(client, clock, fake.approve, fake.finish)
         return
 
-    # Replace DemoEngine with the engine of part 1 once it is merged.
-    app = create_vault_app(token=TOKEN, clock=clock, engine=DemoEngine())
+    app = create_vault_app(token=TOKEN, clock=clock, engine=MaskingEngine())
     with open_client(app) as client:
         client.headers["Authorization"] = f"Bearer {TOKEN}"
         broker = FakeBroker()

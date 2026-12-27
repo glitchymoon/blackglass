@@ -113,6 +113,16 @@ type TicketVerifierFactory = Callable[[IngestRequest], TicketVerifier]
 """Raises ValueError if the key is not a PEM Ed25519 public key."""
 
 
+class ReviewProblem(StrEnum):
+    """Why an approval did not count, other than leaks. Fixed phrases, like `Reason`."""
+
+    CHANGED = (
+        "Your text had characters that cannot be seen or that change its order on screen. "
+        "They were removed. Read it again, then approve."
+    )
+    EMPTY = "There is no text to send. Write something, or reject."
+
+
 @dataclass(frozen=True)
 class ReviewPage:
     text: str = field(repr=False)
@@ -124,6 +134,7 @@ class ReviewPage:
     """Spans of `text`. The gate passes no findings with an edited text: they no longer line up."""
     leaks: Sequence[Leak]
     csrf: str = field(repr=False)
+    problem: ReviewProblem | None = None
 
 
 @dataclass(frozen=True)

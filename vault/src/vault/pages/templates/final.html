@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% set heading, detail = {
+  "closed": ("Session finished", "The vault has deleted the document and the answer."),
+  "rejected": ("Rejected. Nothing was sent", "Your AI tool did not get any text. The vault has deleted the document."),
+  "expired": ("This session has expired", "A session lasts 30 minutes. The vault has deleted the document. To start again, ask your AI tool for it once more."),
+  "failed": ("The document could not be prepared", "Nothing was sent to your AI tool. To try again, ask it for the document once more."),
+}.get(status, ("This session has ended", "There is nothing more to do here.")) %}
+
+{% block title %}{{ heading }}{% endblock %}
+
+{% block main %}
+<main class="page message">
+  <h1>{{ heading }}</h1>
+  <p class="lead">{{ detail }}</p>
+  <p class="note">You can close this tab.</p>
+</main>
+{% endblock %}
