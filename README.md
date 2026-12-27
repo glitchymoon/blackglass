@@ -50,6 +50,17 @@ The answer is a fixed template that names a few placeholders of the approved tex
 [Fly.io checks](docs/fly-checks.md) have proved that vaults are sealed.** `just demo` turns it on,
 because everything stays on your computer there.
 
+## Finding names
+
+Run `just name-model` once per computer. It downloads
+[GLiNER small v2.5](https://huggingface.co/gliner-community/gliner_small-v2.5) (Apache-2.0) and makes
+the two files a vault needs, about 370 MB. `just demo` then uses them, and nothing goes online after
+that. Without them, only simple rules look for names, and the review page warns about it.
+
+In made-up English documents it hides about 98 in 100 names of people and 97 in 100 of companies, so
+the employee must still read the text. `tests/vault/names` measures this, and is skipped where the
+model is missing, which includes GitHub's checks.
+
 ## License
 
 [Apache License 2.0](LICENSE)

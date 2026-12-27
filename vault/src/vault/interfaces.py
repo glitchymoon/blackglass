@@ -38,6 +38,8 @@ class MaskedDocument:
     text: str = field(repr=False)
     hidden: Mapping[str, HiddenValue] = field(repr=False)
     """By placeholder. Includes secrets, so that leaks of them can be found."""
+    found: Sequence[CompanyTerm] = field(default=(), repr=False)
+    """The names found in the document, with short forms that it may not hold on their own."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,8 @@ class Engine(Protocol):
     ) -> list[Leak]:
         """Check the exact text about to be released. Any result blocks approval.
 
-        Finds originals from the map, company terms, and anything the secret rules match.
+        Finds originals from the map, the names found, company terms, and anything the secret
+        rules match.
         """
         ...
 

@@ -36,6 +36,15 @@ def found_in(text: str) -> set[str]:
         ("Mara Quill of Fable Works owes it.", {"Fable Works", "Fable"}),
         ("Acme Corp and Northwind Ltd", {"Acme Corp", "Acme", "Northwind Ltd", "Northwind"}),
         ("1. Fees. Acme Corp pays.", {"Acme Corp", "Acme"}),
+        ("The Lantern Group", {"Lantern Group", "Lantern"}),
+        ("Finance Lantern Ltd", {"Lantern Ltd", "Lantern"}),
+        ("Hale and Sons Ltd", {"Sons Ltd"}),
+        ("Mr A. Poe", {"A. Poe", "Poe"}),
+        ("Mr Omar bin", {"Omar"}),
+        ("It was signed by Dr", set()),
+        ("Mr Xi", {"Xi"}),
+        ("Ms A Bee Cee Dee Eff Gee Haitch", {"A Bee Cee Dee Eff Gee", "Bee", "Cee", "Dee", "Eff",
+              "Gee"}),
     ],
 )  # fmt: skip
 def test_obvious_names_need_no_model(text: str, names: set[str]) -> None:
@@ -151,6 +160,16 @@ def test_an_everyday_word_is_hidden_only_as_a_name() -> None:
     assert engine.find_leaks("Ask Will", engine.mask("Will", (), found("Will")), ())
 
 
+def test_the_leak_check_lets_an_everyday_word_through_but_not_the_name() -> None:
+    engine = MaskingEngine()
+    masked = engine.mask("Will said he will.", (), found("Will"))
+
+    assert masked.text == "[PERSON_1] said he will."
+    assert engine.find_leaks("He will", masked, ()) == []
+    assert engine.find_leaks("Ask Will", masked, ())
+    assert engine.find_leaks("ask priya", engine.mask("Priya", (), found("Priya")), ())
+
+
 def test_a_listed_name_is_hidden_in_any_case_even_if_it_was_also_found() -> None:
     terms = [CompanyTerm(value="Will", kind=PERSON)]
     masked = MaskingEngine().mask("Will said he will.", terms, found("Will"))
@@ -163,6 +182,18 @@ def test_a_name_written_in_lower_case_is_hidden_in_lower_case() -> None:
     assert MaskingEngine().mask("Priya. ask priya", (), found("Priya")).text == (
         "[PERSON_1]. ask [PERSON_1]"
     )
+
+
+def test_a_short_form_the_document_never_used_cannot_be_typed_back() -> None:
+    engine = MaskingEngine()
+    masked = engine.mask(
+        "Krzysztof Nowak left.", (), found("Krzysztof Nowak", "Krzysztof", "Nowak")
+    )
+
+    for typed in ("Ask Krzysztof", "ask krzysztof", "Mr Nowak"):
+        [leak] = engine.find_leaks(typed, masked, ())
+        assert leak.reason == Reason.FOUND
+    assert "Nowak" not in repr(masked)
 
 
 def test_the_reason_says_it_was_found() -> None:

@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import replace
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
@@ -65,11 +66,12 @@ class MaskingEngine:
         )
         matches = list(_in_original(visible, detected))
         if not matches:
-            return MaskedDocument(text, {})
+            return MaskedDocument(text, {}, found)
 
         # Replacing a span can expose a new word boundary in adjacent plaintext.
         for _ in range(4):
             masked, spans = render(text, matches, placeholders.names)
+            masked = replace(masked, found=found)
             leaks = self.find_leaks(masked.text, masked, terms)
             if not leaks:
                 return masked
@@ -78,7 +80,7 @@ class MaskingEngine:
         # Bound rescans even if replacements keep exposing new sensitive spans.
         reserved = [visible.original_span(start, end) for start, end in placeholders.spans()]
         masked, _ = render(text, cover_remainder(text, matches, reserved), placeholders.names)
-        return masked
+        return replace(masked, found=found)
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]
@@ -91,6 +93,8 @@ class MaskingEngine:
                 Reason.HIDDEN_BEFORE,
                 found=value.reason == Reason.FOUND,
             )
+        for name in masked.found:
+            literals.add(name.value, name.kind, Reason.FOUND, found=True)
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         visible = VisibleText(text)
