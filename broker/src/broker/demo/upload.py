@@ -26,6 +26,8 @@ _MAX_BODY_BYTES: Final = MAX_FILE_BYTES + _FORM_BYTES
 # A browser shows no page until it has sent everything, so a little more is read and thrown away.
 _MAX_DISCARDED_BYTES: Final = 10_000_000
 _READ_SECONDS: Final = 30
+MAX_READS_AT_ONCE: Final = 10
+"""Keeps many uploads at once from filling the memory that every open review depends on."""
 # Text has none of these. Tabs, line breaks and page breaks are fine.
 _BINARY: Final = re.compile(rb"[\x00-\x08\x0e-\x1f\x7f]")
 _NAME_FIELDS: Final = {"people": ValueKind.PERSON, "companies": ValueKind.COMPANY}
@@ -139,6 +141,9 @@ async def _limited(body: AsyncGenerator[bytes]) -> AsyncGenerator[bytes]:
 
 
 async def _check(form: FormData) -> Upload | Problem:
+    if len(form.multi_items()) != len(form):
+        # Of a field sent twice only the last counts, and names must not get lost unnoticed.
+        return Problem.UNREADABLE
     file = form.get("document")
     # The file's name is looked at here and goes no further.
     if not isinstance(file, UploadFile) or not (file.filename or "").lower().endswith(".txt"):
@@ -150,10 +155,11 @@ async def _check(form: FormData) -> Upload | Problem:
         return Problem.NOT_TEXT
     try:
         # Some editors start a file with a mark that is not text.
-        is_empty = not content.decode("utf-8-sig").strip()
+        text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         return Problem.NOT_UTF8
-    if is_empty:
+    # Invisible characters do not count: the vault drops them, and empty text cannot be approved.
+    if not any(char.isprintable() and not char.isspace() for char in text):
         return Problem.EMPTY
     names = _names(form)
     return Problem.BAD_NAMES if names is None else Upload(content, names)

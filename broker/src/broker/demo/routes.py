@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import re
 import secrets
@@ -9,7 +10,14 @@ from fastapi import APIRouter, Cookie, Depends, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from broker.demo.trials import Refusal, Stage, Trials
-from broker.demo.upload import MAX_FILE_BYTES, MAX_NAMES, Problem, discard, read_upload
+from broker.demo.upload import (
+    MAX_FILE_BYTES,
+    MAX_NAMES,
+    MAX_READS_AT_ONCE,
+    Problem,
+    discard,
+    read_upload,
+)
 from broker.login import PasswordLogin
 from broker.login.employees import VISITOR_PREFIX, is_visitor
 from broker.login.guesses import WINDOW_SECONDS
@@ -45,6 +53,12 @@ _NO_COOKIE: Final = (
     "Your browser sent no cookie",
     "The demo needs one, to show your review to nobody else. Allow cookies for this site, then go "
     "back to the start.",
+)
+
+_BUSY: Final = (
+    status.HTTP_503_SERVICE_UNAVAILABLE,
+    "Too many uploads right now",
+    "Please try again in a minute, or try the sample.",
 )
 
 home_without_demo: Final = APIRouter(tags=["demo"])
@@ -92,6 +106,8 @@ def create_demo_router(
         if not logged_in:
             set_cookie(response, SESSION_COOKIE, login.sign_in_visitor(person), SESSION_SECONDS)
         return response
+
+    reads = asyncio.Semaphore(MAX_READS_AT_ONCE)
 
     async def home(
         request: Request, visitor_key: Annotated[str, Cookie(alias=VISITOR_COOKIE)] = ""
@@ -142,7 +158,11 @@ def create_demo_router(
         person, logged_in = found
         if refusal := await trials.admit_upload(person, _address(request)):
             return _refused(refusal)
-        read = await read_upload(request, body)
+        # Nothing awaits between these two lines, so none can wait here with its file.
+        if reads.locked():
+            return _notice(*_BUSY)
+        async with reads:
+            read = await read_upload(request, body)
         if isinstance(read, Problem):
             return _notice(*read.value)
         # Asked again, because someone else may have taken the last place while the file came in.

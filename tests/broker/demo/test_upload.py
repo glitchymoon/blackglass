@@ -148,6 +148,7 @@ def test_an_upload_goes_to_its_vault_and_nowhere_else(
     [
         (b"", Problem.EMPTY),
         (b"\xef\xbb\xbf \r\n\t", Problem.EMPTY),
+        ("\u200b\n\u2060".encode(), Problem.EMPTY),
         (TEXT + b"\xff\xfe", Problem.NOT_UTF8),
         (TEXT.decode().encode("utf-16"), Problem.NOT_TEXT),
         (TEXT + b"\x00", Problem.NOT_TEXT),
@@ -155,7 +156,17 @@ def test_an_upload_goes_to_its_vault_and_nowhere_else(
         (b"x" * (MAX_FILE_BYTES + 1), Problem.TOO_LARGE),
         (TEXT * 100_000, Problem.TOO_LARGE),
     ],
-    ids=["empty", "blank", "not utf-8", "utf-16", "nul", "binary", "one too many", "4 MB"],
+    ids=[
+        "empty",
+        "blank",
+        "invisible",
+        "not utf-8",
+        "utf-16",
+        "nul",
+        "binary",
+        "one too many",
+        "4 MB",
+    ],
 )
 def test_a_file_that_does_not_fit_gets_a_clear_page(
     caplog: pytest.LogCaptureFixture, content: bytes, problem: Problem
@@ -180,6 +191,9 @@ def test_a_file_that_does_not_fit_gets_a_clear_page(
     assert_silent(caplog)
 
 
+PEOPLE = b'--line\r\nContent-Disposition: form-data; name="people"\r\n\r\nMara Quill\r\n'
+
+
 def part(name: str, content: bytes) -> bytes:
     return (
         f'--line\r\nContent-Disposition: form-data; name="document"; filename="{name}"\r\n\r\n'
@@ -192,6 +206,11 @@ def part(name: str, content: bytes) -> bytes:
         (part("contract.pdf", TEXT) + b"\r\n--line--\r\n", MULTIPART, Problem.NO_FILE),
         (part("", b"") + b"\r\n--line--\r\n", MULTIPART, Problem.NO_FILE),
         (b"--line--\r\n", MULTIPART, Problem.NO_FILE),
+        (
+            part("a.txt", TEXT) + b"\r\n" + PEOPLE + PEOPLE + b"--line--\r\n",
+            MULTIPART,
+            Problem.UNREADABLE,
+        ),
         (
             part("a.txt", TEXT) + b"\r\n" + part("b.txt", TEXT) + b"\r\n--line--\r\n",
             MULTIPART,
@@ -297,6 +316,36 @@ def test_an_upload_that_trickles_in_is_given_up(monkeypatch: pytest.MonkeyPatch)
             refused = await someone.upload_raw(trickle(), MULTIPART)
             assert refused.status_code == 408
         assert not world.fly.calls.count("fork")
+
+    play(story)
+
+
+def test_only_a_few_uploads_are_read_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes, "MAX_READS_AT_ONCE", 2)
+    reading, go_on = 0, asyncio.Event()
+    read = routes.read_upload
+
+    async def slow(request: Request, body: AsyncGenerator[bytes]) -> Upload | Problem:
+        nonlocal reading
+        reading += 1
+        await go_on.wait()
+        return await read(request, body)
+
+    monkeypatch.setattr(routes, "read_upload", slow)
+
+    async def story(world: World, base: str) -> None:
+        async with visitor(base) as a, visitor(base) as b, visitor(base) as c:
+            held = [asyncio.create_task(one.upload(b"")) for one in (a, b)]
+            await eventually(lambda: reading == 2)
+            refused = await c.upload(TEXT)
+            assert refused.status_code == 503
+            assert "Too many uploads" in refused.text
+            assert reading == 2
+            go_on.set()
+            assert [answer.status_code for answer in await asyncio.gather(*held)] == [422, 422]
+            # A refused file gives its turn back, and the sample never needed one.
+            assert (await c.upload(TEXT)).status_code == 303
+        assert world.fly.calls.count("fork") == 1
 
     play(story)
 

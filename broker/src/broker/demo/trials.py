@@ -105,12 +105,12 @@ def example_answer(approved_text: str) -> str:
         )
     return "\n".join(
         (
-            "Some of what was hidden in your document:",
+            "Some of the placeholders in the text you approved:",
             "",
             *examples.values(),
             "",
-            "An AI would see only placeholders here. This vault put the real values back, for "
-            "you alone.",
+            "An AI would see only placeholders here. Where this vault had hidden something, it "
+            "put the real value back, for you alone.",
         )
     )
 
