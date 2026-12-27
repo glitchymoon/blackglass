@@ -43,6 +43,12 @@ def found_in(text: str) -> set[str]:
         ("Mr Omar bin", {"Omar"}),
         ("It was signed by Dr", set[str]()),
         ("Mr Xi", {"Xi"}),
+        ("Ms Raman's contract", {"Raman"}),
+        ("Dear Mr Case.", {"Case"}),
+        ("Ask Dr Manager", {"Manager"}),
+        ("Mrs Cloe\u0301 Dube\u0301", {"Clo\u00e9 Dub\u00e9", "Clo\u00e9", "Dub\u00e9"}),
+        ("Mr M\u0304ari X\u0301u", {"M\u0304ari X\u0301u", "M\u0304ari", "X\u0301u"}),
+        ("3 Partners", set[str]()),
         ("Ms A Bee Cee Dee Eff Gee Haitch", {"A Bee Cee Dee Eff Gee", "Bee", "Cee", "Dee", "Eff",
               "Gee"}),
     ],
@@ -194,6 +200,19 @@ def test_a_short_form_the_document_never_used_cannot_be_typed_back() -> None:
         [leak] = engine.find_leaks(typed, masked, ())
         assert leak.reason == Reason.FOUND
     assert "Nowak" not in repr(masked)
+
+
+def test_an_accent_written_as_its_own_character_hides_the_name() -> None:
+    text = "Mrs Rene\u0301e Dube\u0301 signed. Dube\u0301 pays."
+    names = LocalNameFinder(NameSettings()).find_names(text).names
+    assert MaskingEngine().mask(text, (), names).text == "Mrs [PERSON_1] signed. [PERSON_2] pays."
+
+
+def test_a_name_that_is_also_a_role_leaves_the_role_readable() -> None:
+    text = "Dear Mr Case. Case agreed to close the case."
+    names = LocalNameFinder(NameSettings()).find_names(text).names
+    masked = MaskingEngine().mask(text, (), names)
+    assert masked.text == "Dear Mr [PERSON_1]. [PERSON_1] agreed to close the case."
 
 
 def test_the_reason_says_it_was_found() -> None:

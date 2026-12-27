@@ -1,8 +1,13 @@
 """How many names the real model finds. Skipped where `just name-model` has not been run."""
 
+import os
 import re
+import subprocess
+import sys
 import time
 from pathlib import Path
+from typing import Literal
+from unicodedata import normalize
 
 import pytest
 from tests.vault.names import marked
@@ -135,6 +140,45 @@ def test_a_time_limit_keeps_what_was_found(finder: LocalNameFinder) -> None:
     assert time.monotonic() - started < 10
     assert not report.used_model
     assert CompanyTerm(value="Ingrid Lindqvist", kind=ValueKind.PERSON) in report.names
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_accents_are_read_however_they_are_written(
+    finder: LocalNameFinder, form: Literal["NFC", "NFD"]
+) -> None:
+    text = "This was signed by Chlo\u00e9 Dub\u00e9. Dub\u00e9 will pay the fee."
+    masked = mask(finder, normalize(form, text)).text
+    assert masked == "This was signed by [PERSON_1]. [PERSON_2] will pay the fee."
+
+
+def test_a_company_that_starts_with_a_number(finder: LocalNameFinder) -> None:
+    text = "The lender is 360 Capital Ltd. Every month 360 sends a bill."
+    assert "360" not in mask(finder, text).text
+
+
+def test_table_rows_stay_apart(finder: LocalNameFinder) -> None:
+    text = "Name\tOfficer\nFatou Diallo\tCarlos\nRedwood Pottery Ltd\tS. Lindqvist\n"
+    masked = mask(finder, text).text
+    assert masked.count("\n") == text.count("\n")
+    assert not any(word in masked for word in ("Fatou", "Carlos", "Redwood", "Lindqvist"))
+
+
+def test_the_model_library_does_not_report_its_use(tmp_path: Path) -> None:
+    # Its telemetry, which is on by default, leaves files in the home folder.
+    code = """
+import sys
+from pathlib import Path
+from vault.names import LocalNameFinder, NameSettings
+settings = NameSettings(model_folder=Path(sys.argv[1]))
+assert LocalNameFinder(settings).find_names("Dear Priya Raman,").used_model
+"""
+    environment = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"}
+    subprocess.run(
+        [sys.executable, "-c", code, str(demo.NAME_MODEL)],
+        env=environment | {"HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path)},
+        check=True,
+    )
+    assert not list(tmp_path.rglob("*onnxruntime*"))
 
 
 def test_the_model_folder_holds_only_what_a_vault_needs() -> None:

@@ -3,6 +3,7 @@
 This is the little of the GLiNER package that finding names takes, without PyTorch.
 """
 
+import os
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -24,8 +25,8 @@ _MAX_NAME_WORDS: Final = 12
 
 # Fixed by the model.
 _START, _END, _LABEL, _LABELS_END = 1, 2, 128001, 128002
-_WORD: Final = re.compile(r"\w+(?:[-_]\w+)*|\S|\t")
-# The model does not see white space, so it would read a table row as one sentence.
+_WORD: Final = re.compile(r"\w[\w\u0300-\u036f]*(?:[-_][\w\u0300-\u036f]+)*|\S|\t|\n(?=[^\n]*\t)")
+# The model does not see white space, so it would read the cells of a table as one sentence.
 _CELL_BORDER: Final = "|"
 
 # Attention needs memory for every pair of tokens, so hostile text must not choose their number.
@@ -52,6 +53,8 @@ class NameModel:
     """Loading takes about a second, and raises if a file is missing or broken."""
 
     def __init__(self, folder: Path, threads: int) -> None:
+        # The library reports its use to Microsoft unless this is set before it is imported.
+        os.environ["ORT_DISABLE_TELEMETRY"] = "1"
         # Imported here because tests and vaults without a model should not pay for it.
         import onnxruntime  # pyright: ignore[reportMissingTypeStubs]
         import sentencepiece
@@ -78,7 +81,8 @@ class NameModel:
 
     def _words(self, text: str) -> Iterator[_Word]:
         for match in _WORD.finditer(text):
-            tokens = self._encode(match[0].replace("\t", _CELL_BORDER)[:_WORD_CHARS])[:_WORD_TOKENS]
+            shown = _CELL_BORDER if match[0] in "\t\n" else match[0][:_WORD_CHARS]
+            tokens = self._encode(shown)[:_WORD_TOKENS]
             if tokens:
                 yield _Word(match.start(), match.end(), tokens)
 

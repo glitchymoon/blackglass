@@ -2,10 +2,10 @@
 # requires-python = "==3.12.*"
 # dependencies = [
 #     "gliner==0.2.31",
-#     "huggingface-hub",
-#     "onnx",
+#     "huggingface-hub==2.8.0",
+#     "onnx==1.24.0",
 #     "onnxruntime==1.32.0",
-#     "onnxscript",
+#     "onnxscript==0.7.2",
 # ]
 # ///
 """Download the name model once and turn it into the two files a vault needs.
@@ -19,11 +19,15 @@ do: they read the finished files from `VAULT_NAMES_MODEL_FOLDER`.
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false
 # pyright: reportUnknownArgumentType=false
 
+import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 from typing import Final
+
+# The runtime reports its use to Microsoft unless this is set before it is imported.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 from gliner import GLiNER
 from huggingface_hub import snapshot_download

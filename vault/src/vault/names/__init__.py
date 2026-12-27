@@ -9,6 +9,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
+from unicodedata import normalize
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,6 +51,8 @@ class LocalNameFinder:
         self._settings = settings
 
     def find_names(self, text: str) -> NameReport:
+        # Only names are returned, not places. In one piece, an accent cannot be cut off its letter.
+        text = normalize("NFC", text)
         found = _read(text, find_by_rules(text))
         complete = False
         try:

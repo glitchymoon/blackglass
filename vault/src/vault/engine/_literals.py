@@ -11,7 +11,7 @@ from contracts import ValueKind
 from vault.engine._matches import Match, whole_word
 from vault.engine._normalization import WithoutMarkdown, normalize_visible
 from vault.interfaces import Reason
-from vault.names.words import EVERYDAY
+from vault.names.words import EVERYDAY, GENERIC
 
 _SPACE = re.compile(r"\s+")
 # Shorter secrets, such as a one-letter value after "key:", count only as whole words.
@@ -115,7 +115,7 @@ class Literals:
         """Add a value to look for. A `found` one may be a guess, so "Will" does not hide "will"."""
         key = value_key(value, kind)
         if key:
-            if not found or key not in EVERYDAY or value.islower():
+            if not found or key not in EVERYDAY | GENERIC or value.islower():
                 self._any_case.add(key)
             literals = self._exact if kind == ValueKind.SECRET else self._folded
             literals.setdefault(key, {}).setdefault(kind, reason)

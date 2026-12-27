@@ -15,7 +15,15 @@ from vault.names.words import (
     TRADE_ENDINGS,
 )
 
-_WORD: Final = re.compile(r"[^\W\d_]+(?:['\u2018\u2019\u02bc-][^\W\d_]+)*")
+# Some letters have no form with their accent in one piece, so it follows them.
+_LETTERS: Final = r"[^\W\d_][^\W\d_\u0300-\u036f]*(?:[\u0300-\u036f]+[^\W\d_]*)*"
+_WORD: Final = re.compile(
+    # "Raman's" is the name "Raman".
+    rf"{_LETTERS}(?:(?!['\u2019]s\b)['\u2018\u2019\u02bc-]{_LETTERS})*"
+)
+_COMPANY_WORD: Final = re.compile(rf"{_WORD.pattern}|\d+")
+# After one of these, even "Case" or "Case Manager" is somebody's name.
+_PERSONAL_TITLES: Final = frozenset({"mr", "mrs", "ms", "miss", "dr"})
 # What may stand between two words of one name.
 _JOINT: Final = re.compile(r"\.?[ \t]{1,3}|[ \t]?&[ \t]?|\.")
 # "Name: Ada Lovelace" and "Dear Ada". The label must start its line or table cell.
@@ -48,9 +56,10 @@ class _Word(NamedTuple):
     capital: bool
 
 
-def _words(text: str) -> list[_Word]:
+def _words(text: str, pattern: re.Pattern[str] = _WORD) -> list[_Word]:
     return [
-        _Word(m.start(), m.end(), m[0].casefold(), m[0][0].isupper()) for m in _WORD.finditer(text)
+        _Word(m.start(), m.end(), m[0].casefold(), m[0][0].isupper() or m[0].isdecimal())
+        for m in pattern.finditer(text)
     ]
 
 
@@ -62,7 +71,8 @@ def find_by_rules(text: str) -> Iterator[Found]:
     for index, word in enumerate(words):
         if word.key in TITLES and word.capital:
             if index < len(joined) and joined[index]:
-                yield from _person(words, joined, index + 1)
+                for found in _person(words, joined, index + 1):
+                    yield found._replace(start=word.start)
         elif word.start in labelled:
             yield from _person(words, joined, index)
         if word.capital and word.key in LEGAL_ENDINGS | TRADE_ENDINGS:
@@ -113,6 +123,9 @@ def names(value: str, kind: ValueKind) -> Iterator[Name]:
         yield from _company_names(value)
         return
     words = _words(value)
+    roles = GENERIC
+    if words and words[0].key in _PERSONAL_TITLES:
+        roles = frozenset[str]()
     # One find can hold two people, as in "Mr and Mrs Ito" or "Faith and Will".
     people: list[list[_Word]] = [[]]
     for word in words:
@@ -121,7 +134,7 @@ def names(value: str, kind: ValueKind) -> Iterator[Name]:
         elif people[-1] or word.key not in TITLES:
             people[-1].append(word)
     for person in people:
-        if all(word.key in GENERIC | TITLES for word in person):
+        if all(word.key in roles | TITLES for word in person):
             continue
         yield Name(value[person[0].start : person[-1].end], kind)
         for word in person:
@@ -129,13 +142,13 @@ def names(value: str, kind: ValueKind) -> Iterator[Name]:
             if (
                 word.capital
                 and word.end - word.start > 1
-                and word.key not in GENERIC | TITLES | PARTICLES
+                and word.key not in roles | TITLES | PARTICLES
             ):
                 yield Name(value[word.start : word.end], kind)
 
 
 def _company_names(value: str) -> Iterator[Name]:
-    words = _words(value)
+    words = _words(value, _COMPANY_WORD)
     telling = [word for word in words if word.key not in GENERIC]
     if not telling or (len(telling) == 1 and telling[0].key in LEGAL_ENDINGS | TRADE_ENDINGS):
         return  # "the Customer", or "the Group"
@@ -147,6 +160,8 @@ def _company_names(value: str) -> Iterator[Name]:
         while last - first > 1 and words[last - 1].key in endings | {"and"}:
             last -= 1
         kept = words[first:last]
+        if value[kept[0].start : kept[-1].end].isdecimal() and kept[0].end - kept[0].start < 3:
+            continue  # "3" for "3 Partners" would hide every 3
         if any(
             word.capital and word.key not in GENERIC | PARTICLES | LEGAL_ENDINGS | TRADE_ENDINGS
             for word in kept
