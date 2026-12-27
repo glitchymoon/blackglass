@@ -21,7 +21,6 @@ from contracts import (
     Receipt,
     ReleaseResponse,
     SessionStatus,
-    ValueKind,
 )
 from vault.interfaces import (
     ClueFinder,
@@ -35,7 +34,7 @@ from vault.interfaces import (
     TicketVerifier,
     TicketVerifierFactory,
 )
-from vault.session.readable import BLANK, readable, without_unseen
+from vault.session.readable import readable
 
 LIFETIME: Final = timedelta(minutes=30)
 # Bodies are read before any token or cookie is checked. Masking and form encoding can each make a
@@ -225,23 +224,12 @@ class Session:
         return result
 
     def _mask(self, document: Preparing) -> MaskedDocument:
-        text = without_unseen(document.original)
-        if BLANK in text:
-            text = self._close_blanks_in_secrets(text, document.terms)
-        masked = self._engine.mask(readable(text), document.terms)
+        masked = self._engine.mask(readable(document.original), document.terms)
         # The approval form sends the text back with CRLF line endings, also for a lone CR.
-        breaks = masked.text.count("\n") + masked.text.count("\r")
-        if len(masked.text.encode()) + breaks > MAX_BODY_BYTES - _FORM_BYTES:
+        added = sum(masked.text.count(c) for c in "\r\n") - 2 * masked.text.count("\r\n")
+        if len(masked.text.encode()) + added > MAX_BODY_BYTES - _FORM_BYTES:
             raise ValueError("the masked text would not fit in an approval")
         return masked
-
-    def _close_blanks_in_secrets(self, text: str, terms: Sequence[CompanyTerm]) -> str:
-        """Join a password that holds a blank, or only its first half would be hidden."""
-        hidden = self._engine.mask(text, terms).hidden.values()
-        secrets = {value.original for value in hidden if value.kind is ValueKind.SECRET}
-        for secret in sorted(secrets, key=len, reverse=True):
-            text = text.replace(secret, secret.replace(BLANK, ""))
-        return text
 
     async def _prepare(self, document: Preparing) -> None:
         try:

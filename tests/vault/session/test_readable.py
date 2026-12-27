@@ -49,6 +49,7 @@ OVERRIDE, ZERO_WIDTH = "\u202e", "\u200b"
         ("caf\u00e9\u200d\u00e9tude", "caf\u00e9\u00e9tude"),
         ("1\ufe0f\u20e3 \u2764\ufe0f", "1\u20e3 \u2764"),
         ("a\u2800b", "a b"),
+        ("a\u2028b\u2029c\ufffcd", "a\nb\ncd"),
     ],
 )
 def test_removes_what_nobody_can_see(text: str, shown: str) -> None:
@@ -176,17 +177,16 @@ def in_review_with_the_real_engine(document: str, *terms: str) -> str:
 @pytest.mark.parametrize(
     ("document", "shown"),
     [
-        ("password: alpha\u2800beta", "password: [SECRET_1]"),
-        ("password: alpha\u2800\u2800be\u200bta now", "password: [SECRET_1] now"),
-        (
-            "password: a\u2800b\napi_key = a\u2800b\u2800c",
-            "password: [SECRET_1]\napi_key = [SECRET_2]",
-        ),
+        ("password: alpha\u2800beta", "password: [SECRET_1] beta"),  # as with a space
+        ("PIN: 1234\u2800Password: hunter2", "PIN: [SECRET_1] Password: [SECRET_2]"),
+        ("PIN: 1234\u2800Acme Corp pays", "PIN: [SECRET_1] [COMPANY_1] pays"),
+        ("Ac\ufffcme Corp pays", "[COMPANY_1] pays"),
+        ("Acme\u2028Corp pays", "[COMPANY_1] pays"),
         ("Acme\u2800Corp pays", "[COMPANY_1] pays"),
         ("plain\u2800text", "plain text"),
     ],
 )
-def test_a_blank_character_hides_neither_a_name_nor_half_a_password(
+def test_a_character_that_shows_nothing_does_not_carry_a_secret_past(
     document: str, shown: str
 ) -> None:
     assert in_review_with_the_real_engine(document, "Acme Corp") == shown
