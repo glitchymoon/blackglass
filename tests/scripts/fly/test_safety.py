@@ -2,7 +2,10 @@
 
 import json
 import signal
+import sys
 from collections.abc import Callable
+from types import FrameType
+from typing import Any
 
 import httpx2
 import pytest
@@ -10,6 +13,7 @@ from tests.scripts.fly.standin import ORG_KEY, Request, Response, StandIn, comma
 
 from fly.api import ApiError, Redactor, Sprites
 from fly.bench import PROBE
+from fly.cli import main
 from fly.run import PREFIX, ForeignNameError, Run
 
 
@@ -664,3 +668,62 @@ def test_an_odd_answer_does_not_end_the_run(answer: Response) -> None:
 
     assert "speed" in outcome.verdicts()
     assert "NOT REMOVED: Sprite" in outcome.output
+
+
+@pytest.mark.parametrize("line", ["Interrupted.", "Cleaning up", "Nothing from"])
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+def test_more_signals_at_any_moment_do_not_stop_cleanup(line: str, number: signal.Signals) -> None:
+    standin = StandIn()
+    shown: list[str] = []
+
+    def hang_up(request: Request) -> Response | None:
+        if is_probe(request):
+            signal.raise_signal(signal.SIGHUP)
+        return None
+
+    def show(text: str) -> None:
+        shown.append(text)
+        if text.startswith(line):
+            signal.raise_signal(number)
+
+    standin.hook = hang_up
+
+    assert command(standin, "sealed", "--yes", show=show).code == 130
+    assert any(text.startswith(line) for text in shown)
+    assert standin.created
+    assert standin.sprites == {}
+
+
+def test_a_signal_storm_does_not_stop_cleanup() -> None:
+    """Signals between any two lines of the command line's own code."""
+    standin = StandIn()
+    started = False
+
+    def storm(frame: FrameType, event: str, _argument: object) -> Any:
+        if frame.f_code is not main.__code__:
+            return None
+        if started and event == "line" and signal.getsignal(signal.SIGHUP) != before:
+            signal.raise_signal(signal.SIGHUP)
+        return storm
+
+    def hang_up(request: Request) -> Response | None:
+        nonlocal started
+        if is_probe(request):
+            started = True
+            signal.raise_signal(signal.SIGHUP)
+        return None
+
+    standin.hook = hang_up
+    original = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    before = signal.SIG_IGN
+    tracing = sys.gettrace()
+    sys.settrace(storm)
+    try:
+        code = command(standin, "sealed", "--yes").code
+    finally:
+        sys.settrace(tracing)
+        signal.signal(signal.SIGHUP, original)
+
+    assert code == 130
+    assert standin.created
+    assert standin.sprites == {}

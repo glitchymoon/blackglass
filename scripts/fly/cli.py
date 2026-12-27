@@ -57,8 +57,22 @@ def run_checks(bench: Bench, chosen: Sequence[str]) -> None:
             bench.say(f"could not delete the copy yet: {error}")
 
 
-def interrupt(number: int, frame: FrameType | None) -> None:
-    raise KeyboardInterrupt
+class Interrupts:
+    """Turns the first signal into one KeyboardInterrupt, and every later one into nothing.
+
+    A closed terminal can send several at once, and none may stop the cleanup.
+    """
+
+    def __init__(self) -> None:
+        self._off = False
+
+    def off(self) -> None:
+        self._off = True
+
+    def __call__(self, number: int, frame: FrameType | None) -> None:
+        if not self._off:
+            self._off = True
+            raise KeyboardInterrupt
 
 
 def main(
@@ -121,30 +135,28 @@ def main(
         run, api, public, clock, redact, lambda child: Sprites(http, child, redact, clock), say
     )
     # Closing the terminal or `kill` should clean up like Ctrl-C does.
+    interrupts = Interrupts()
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-    previous = {number: signal.signal(number, interrupt) for number in signals}
+    previous = {number: signal.signal(number, interrupts) for number in signals}
     interrupted = False
     try:
         run_checks(bench, chosen)
+        interrupts.off()
     except KeyboardInterrupt:
         interrupted = True
         say("Interrupted.")
     finally:
-        # A second Ctrl-C or kill must not leave Sprites behind.
-        for number in signals:
-            signal.signal(number, signal.SIG_IGN)
+        interrupts.off()
         minutes = CLEANUP_SECONDS // 60
         if left := run.left():
             say(f"Cleaning up, for at most about {minutes} minutes: {', '.join(left)}")
-        try:
-            problems = run.cleanup()
-        finally:
-            for number, handler in previous.items():
-                signal.signal(number, handler)
+        problems = run.cleanup()
         for problem in problems:
             say(f"NOT REMOVED: {problem}")
         if not problems:
             say("Nothing from this run is left.")
+        for number, handler in previous.items():
+            signal.signal(number, handler)
     if interrupted:
         return INTERRUPTED
     code = exit_code([result.verdict for result in bench.results])
