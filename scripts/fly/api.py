@@ -58,7 +58,8 @@ class ApiError(Exception):
     @property
     def certain(self) -> bool:
         """Whether the request surely changed nothing, rather than losing track of it."""
-        return self.status is not None and 400 <= self.status < 500
+        # 408 says that waiting ended, not what became of the request.
+        return self.status is not None and 400 <= self.status < 500 and self.status != 408
 
 
 @dataclass(frozen=True)
@@ -189,9 +190,9 @@ class Sprites:
     def checkpoint(self, name: str, checkpoint: str) -> None:
         body = {"id": checkpoint}
         path = f"/sprites/{name}/checkpoint"
-        last = self.call("POST", path, body=body, timeout=600, ends_with={"info", "complete"})[-1]
-        named = re.search(r"\bID:\s*(\S+)", str(last.get("data")))
-        if not named or named[1] != checkpoint:
+        last = self.call("POST", path, body=body, timeout=600, ends_with={"info"})[-1]
+        # Progress lines are of the same type. Only the last one is "  ID: v1" and nothing else.
+        if str(last.get("data")).split() != ["ID:", checkpoint]:
             raise ApiError(None, "incomplete", "the answer did not name the checkpoint")
 
     def fork(self, source: str, checkpoint: str, name: str) -> None:

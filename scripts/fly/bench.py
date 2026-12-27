@@ -19,6 +19,7 @@ SPEED = (HERE / "inside" / "speed.py").read_text()
 # What part 6 gives real vaults. See docs/fly-checks.md.
 VAULT_LABEL = "blackglass-vault"
 NAMESPACE = "bg-v-"
+TEMPLATE = f"{NAMESPACE}template"
 VAULT_PREFIX = f"{NAMESPACE}s-"
 DENY_ALL: list[Json] = [{"domain": "*", "action": "deny"}]
 PORT = 8080

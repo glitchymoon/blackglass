@@ -290,10 +290,11 @@ def test_a_slow_wake_cannot_hide_a_wrong_clock(wake: float, error: float, verdic
     assert outcome.verdicts()["sleep"] == verdict
 
 
-def test_a_checkpoint_that_only_started_is_not_used() -> None:
+@pytest.mark.parametrize("data", ["Preparing checkpoint", "Preparing checkpoint ID: v1", ""])
+def test_a_checkpoint_that_only_started_is_not_used(data: str) -> None:
     def hook(request: Request) -> Response | None:
         if request.url.path.endswith("/checkpoint"):
-            return Response(200, json={"type": "info", "data": "Preparing checkpoint"})
+            return Response(200, json={"type": "info", "data": data})
         return None
 
     outcome = command(StandIn(hook=hook), "sealed", "--yes")
@@ -320,6 +321,18 @@ def test_a_connector_for_vaults_with_a_label_only_the_template_has_fails() -> No
     outcome = command(standin, "separate", "--yes")
 
     assert outcome.verdicts()["separate/vaults"] == "FAIL"
+
+
+def test_the_labels_of_another_sprite_say_nothing_about_vaults() -> None:
+    policy = {"name_prefix": "bg-v-s-", "sprite_labels": ["monitoring"]}
+    grant = {"id": "g", "source": {"labels_all": ["monitoring"]}}
+    connector = {"id": "conn_1", "access_policy": policy}
+    standin = StandIn(org_connectors=[connector], grants={"g": grant})
+    standin.add("bg-v-metrics", labels=["monitoring"])
+
+    outcome = command(standin, "separate", "--yes")
+
+    assert outcome.verdicts()["separate/vaults"] == "PASS"
 
 
 def test_a_name_that_only_starts_like_this_run_is_outside_the_narrow_token() -> None:

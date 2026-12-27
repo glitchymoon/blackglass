@@ -1,13 +1,17 @@
 """What one run of the checks has made on Fly.io, and the only code that deletes any of it."""
 
+from collections import Counter
+
 from .api import ApiError, Clock, Json, Sprites
 
 PREFIX = "blackglass-check-"
 # The Free plan allows three Sprites, and the user may have one of their own.
 MAX_LIVE = 2
-# How long cleanup keeps looking for something whose creation was never confirmed.
+# How often to look for something whose creation was never confirmed, and for how long to wait
+# until a deletion is done.
 LATE_CHECKS = 12
-LATE_SECONDS = 5
+GONE_CHECKS = 24
+WAIT_SECONDS = 5
 
 
 class ForeignNameError(Exception):
@@ -19,122 +23,127 @@ class Run:
         self.label = f"{PREFIX}{run_id}"
         self._api = api
         self._clock = clock
-        self._owned: set[str] = set()
-        self._live: list[str] = []
+        # A Sprite takes one place while it is there or may still appear, and only then is its
+        # name ours to delete.
+        self._there: set[str] = set()
+        # How many creates of each name never got a clear answer.
+        self._unsure: Counter[str] = Counter()
         self._grants: dict[str, str] = {}
-        # Names sent to Fly.io without a clear answer, so they may still appear.
-        self._unsure: set[str] = set()
-        self._unsure_grants: dict[str, str] = {}
+        self._unsure_grants: set[str] = set()
+        # Names that Fly.io said were taken before this run could use them.
+        self._foreign: list[str] = []
 
     def name(self, role: str) -> str:
         return f"{self.label}-{role}"
 
-    def claim(self, role: str) -> str:
-        """Note a name before anything can create it, so that cleanup covers a half-made Sprite."""
-        name = self.name(role)
-        self._owned.add(name)
-        if name not in self._live:
-            self._live.append(name)
-        return name
+    def _held(self) -> set[str]:
+        return self._there | set(+self._unsure)
 
     def holds(self, name: str) -> bool:
         """Whether this run has a Sprite of this name, or may have one."""
-        return name in self._live
+        return name in self._held()
 
     def expect(self, role: str) -> str:
-        """Claim a name that something other than this run is about to try to create."""
-        return self._claim_new(role)
-
-    def settle(self, name: str) -> bool:
-        """Wait to see whether an expected Sprite appears, delete it, and say whether it did."""
-        for attempt in range(LATE_CHECKS):
-            if attempt:
-                self._clock.sleep(LATE_SECONDS)
-            if self._api.get_sprite(name) is not None:
-                self._unsure.discard(name)
-                self.destroy(name)
-                return True
-        # It may still appear, so it keeps its place until cleanup has looked again.
-        return False
-
-    def never_made(self, name: str) -> None:
-        """Free the place of a claimed Sprite. It stays ours, in case it appears late."""
-        self._unsure.discard(name)
-        self._live.remove(name)
-
-    def _failed(self, name: str, error: ApiError, *, first: bool) -> None:
-        # Someone else can only hold a name that this run had not sent before.
-        if error.code == "already_exists" and first:
-            self._disown(name)
-        elif error.certain and error.code != "already_exists":
-            self.never_made(name)
-
-    def _disown(self, name: str) -> None:
-        self._owned.discard(name)
-        self._unsure.discard(name)
-        self._live.remove(name)
-
-    def _claim_new(self, role: str) -> str:
-        if len(self._live) >= MAX_LIVE:
-            raise RuntimeError(f"a check tried to hold more than {MAX_LIVE} Sprites")
-        name = self.claim(role)
-        self._unsure.add(name)
+        """Hold a place for a Sprite before anything can create it, so that cleanup covers it."""
+        name = self.name(role)
+        if not self.holds(name) and len(self._held()) >= MAX_LIVE:
+            raise RuntimeError(
+                f"this could make more than {MAX_LIVE} Sprites, counting any that may still appear"
+            )
+        self._unsure[name] += 1
         return name
 
+    def refused(self, name: str) -> None:
+        """Forget one expected create that surely made nothing."""
+        self._unsure[name] -= 1
+
+    def _made(self, name: str) -> None:
+        self._unsure[name] -= 1
+        self._there.add(name)
+
+    def _failed(self, name: str, error: ApiError) -> None:
+        if error.code == "already_exists":
+            self.refused(name)
+            if self._unsure[name] and name not in self._there:
+                # An earlier create of ours, which never got a clear answer, made it after all.
+                self._made(name)
+            elif not self.holds(name):
+                self._foreign.append(f"Sprite {name}")
+        elif error.certain:
+            self.refused(name)
+
     def create(self, role: str, body: Json) -> str:
-        first = self.name(role) not in self._owned
-        name = self._claim_new(role)
+        name = self.expect(role)
         try:
             sprite = self._api.create_sprite({"name": name, **body})
         except ApiError as error:
-            self._failed(name, error, first=first)
+            self._failed(name, error)
             raise
-        self._unsure.discard(name)
+        self._made(name)
         if sprite.get("backend") == "sprites_1":
             raise ApiError(None, "sprites_1", "turn on Sprites 2 in the organization's settings")
         return name
 
     def fork(self, source: str, checkpoint: str, role: str, api: Sprites | None = None) -> str:
-        first = self.name(role) not in self._owned
-        name = self._claim_new(role)
+        name = self.expect(role)
         try:
             (api or self._api).fork(source, checkpoint, name)
         except ApiError as error:
-            self._failed(name, error, first=first)
+            self._failed(name, error)
             raise
-        self._unsure.discard(name)
+        self._made(name)
         return name
 
-    def destroy(self, name: str, api: Sprites | None = None) -> None:
-        """Delete one Sprite of this run and wait until it is gone.
+    def _look(self, name: str) -> Json | None:
+        """Read one of our Sprites, and note whether it is there."""
+        sprite = self._api.get_sprite(name)
+        if sprite is None:
+            self._there.discard(name)
+        elif name not in self._there:
+            self._made(name)
+        return sprite
+
+    def destroy(self, name: str, api: Sprites | None = None) -> bool:
+        """Delete one Sprite of this run, wait until it is gone, and say whether it was there.
+
+        One that may still appear is waited for. If it does not, it keeps its place.
 
         Raises:
             ForeignNameError: if this run did not create the name.
         """
-        if not name.startswith(PREFIX) or name not in self._owned:
+        if not name.startswith(PREFIX) or not self.holds(name):
             raise ForeignNameError(name)
-        (api or self._api).delete_sprite(name)
-        # Deletion finishes in the background and still counts against the plan until then.
-        for _ in range(60):
-            if self._api.get_sprite(name) is None:
+        sprite = self._look(name)
+        for _ in range(LATE_CHECKS if self._unsure[name] else 0):
+            if sprite is not None:
                 break
-            self._clock.sleep(2)
-        else:
-            raise ApiError(None, "still_deleting", f"{name} is still there after two minutes")
-        if name in self._live:
-            self._live.remove(name)
+            self._clock.sleep(WAIT_SECONDS)
+            sprite = self._look(name)
+        if sprite is None:
+            return False
+        if sprite.get("status") != "deleting":
+            (api or self._api).delete_sprite(name)
+        # Deletion finishes in the background and still counts against the plan until then.
+        for _ in range(GONE_CHECKS):
+            if self._look(name) is None:
+                return True
+            self._clock.sleep(WAIT_SECONDS)
+        raise ApiError(None, "still_deleting", f"{name} is still there after two minutes")
 
     def grant(self, suffix: str, service: str, source: str, target: str) -> str:
         grant = self.name(suffix)
         self._grants[grant] = service
-        self._unsure_grants[grant] = service
+        self._unsure_grants.add(grant)
         try:
             self._api.create_grant(grant, service, source, target)
         except ApiError as error:
             if error.certain or error.code == "already_exists":
-                del self._grants[grant], self._unsure_grants[grant]
+                del self._grants[grant]
+                self._unsure_grants.discard(grant)
+            if error.code == "already_exists":
+                self._foreign.append(f"service grant {grant}")
             raise
-        del self._unsure_grants[grant]
+        self._unsure_grants.discard(grant)
         return grant
 
     def ungrant(self, grant: str) -> None:
@@ -143,55 +152,41 @@ class Run:
 
     def cleanup(self) -> list[str]:
         """Remove everything this run still has, and say what could not be removed."""
-        problems: list[str] = []
-        for grant in list(self._grants):
-            try:
-                existed = self._api.delete_grant(grant, self._grants.pop(grant))
-                if existed:
-                    self._unsure_grants.pop(grant, None)
-            except Exception as error:  # carry on to the rest
-                problems.append(f"service grant {grant} ({error})")
-        for name in reversed(list(self._live)):
-            try:
-                self.destroy(name)
-            except Exception as error:  # carry on to the rest
-                problems.append(f"Sprite {name} ({error})")
-        failure = self._sweep()
-        for _ in range(LATE_CHECKS):
-            if not failure and not self._unsure and not self._unsure_grants:
+        failures = self._sweep()
+        for attempt in range(GONE_CHECKS):
+            unseen_only = (
+                not failures and not self._there and set(self._grants) == (self._unsure_grants)
+            )
+            nothing = not self._held() and not self._grants
+            if unseen_only and (nothing or attempt >= LATE_CHECKS):
                 break
-            self._clock.sleep(LATE_SECONDS)
-            failure = self._sweep()
-        if failure:
-            problems.append(f"could not confirm that nothing is left ({failure})")
-        unseen = [f"Sprite {name}" for name in sorted(self._unsure)]
-        unseen += [f"service grant {grant}" for grant in sorted(self._unsure_grants)]
-        problems += [
-            f"{what} (Fly.io never confirmed creating it and it has not appeared; look for it "
-            "again later)"
-            for what in unseen
-        ]
-        return problems
+            self._clock.sleep(WAIT_SECONDS)
+            failures = self._sweep()
+        unseen = "Fly.io never confirmed creating it and it has not appeared; look for it later"
+        left = {f"service grant {grant}": unseen for grant in self._grants}
+        left |= {f"Sprite {name}": unseen for name in sorted(self._held())}
+        left |= {f"Sprite {name}": "it is still being deleted" for name in sorted(self._there)}
+        left |= failures
+        left |= dict.fromkeys(self._foreign, "the name was already taken, so it was left alone")
+        return [f"{what} ({why})" for what, why in left.items()]
 
-    def _sweep(self) -> str:
-        """Delete what a create without a clear answer made after all, perhaps late.
-
-        Returns what went wrong, or nothing.
-        """
-        failure = ""
-        try:
-            for sprite in self._api.list_sprites(self.label):
-                name = str(sprite.get("name"))
-                if name in self._owned:
-                    self._unsure.discard(name)
-                    if sprite.get("status") != "deleting":
-                        self.destroy(name)
-        except Exception as error:  # the grants still need a look
-            failure = str(error)
-        for grant, service in list(self._unsure_grants.items()):
+    def _sweep(self) -> dict[str, str]:
+        """Delete whatever of this run is there by now, perhaps late. Returns what went wrong."""
+        failures: dict[str, str] = {}
+        # Grants first, because one may hold a page open to the internet.
+        for grant, service in list(self._grants.items()):
             try:
-                if self._api.delete_grant(grant, service):
-                    del self._unsure_grants[grant]
+                if self._api.delete_grant(grant, service) or grant not in self._unsure_grants:
+                    del self._grants[grant]
+                    self._unsure_grants.discard(grant)
             except Exception as error:  # carry on to the rest
-                failure = str(error)
-        return failure
+                failures[f"service grant {grant}"] = str(error)
+        for name in sorted(self._held()):
+            try:
+                sprite = self._look(name)
+                if sprite is not None and sprite.get("status") != "deleting":
+                    self._api.delete_sprite(name)
+                    self._look(name)
+            except Exception as error:  # carry on to the rest
+                failures[f"Sprite {name}"] = str(error)
+        return failures

@@ -227,7 +227,7 @@ class StandIn:
             self.idle(sprite)
             return Response(200, json=self.public(sprite))
         if route == "checkpoint":
-            return Response(200, json={"type": "info", "data": "ID: v1"})
+            return Response(200, json={"type": "info", "data": "  ID: v1"})
         if route == "fork":
             new = body["new_sprite_name"]
             self.created.append(new)

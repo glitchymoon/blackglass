@@ -20,6 +20,7 @@ from .bench import (
     PROBE,
     SERVICE,
     SPEED,
+    TEMPLATE,
     VAULT_LABEL,
     VAULT_PREFIX,
     Bench,
@@ -332,14 +333,14 @@ def source_labels(grant: Json) -> set[str]:
 
 def separate_vaults(bench: Bench) -> None:
     """Read the organization's permissions for real vaults, whose names and label differ."""
-    existing = [
+    found = [
         (str(sprite.get("name")), set(cast("list[str]", sprite.get("labels") or [])))
         for sprite in bench.api.list_sprites(NAMESPACE)
     ]
     # A future vault gets its template's labels, whatever they are by then.
-    templates = [labels for name, labels in existing if not name.startswith(VAULT_PREFIX)]
-    future = [(VAULT_PREFIX, {VAULT_LABEL} | labels) for labels in templates or [set[str]()]]
-    vaults = future + existing
+    inherited = [labels for name, labels in found if name == TEMPLATE] or [set[str]()]
+    vaults = [(VAULT_PREFIX, {VAULT_LABEL} | labels) for labels in inherited]
+    vaults += [vault for vault in found if vault[0].startswith(VAULT_PREFIX)]
     grants, connectors = bench.api.list_grants(), bench.api.list_connectors()
     ways = {
         f"service grant {grant.get('id')} ({name})"
@@ -353,14 +354,13 @@ def separate_vaults(bench: Bench) -> None:
         if admits(connector.get("access_policy") or {}, name, labels)
     }
     if ways:
-        found = ", ".join(sorted(ways))
-        bench.report("separate/vaults", "FAIL", f"real vaults could use: {found}")
+        bench.report("separate/vaults", "FAIL", f"real vaults could use: {', '.join(sorted(ways))}")
     else:
         bench.report(
             "separate/vaults",
             "PASS",
             f"no service grant or connector admits a Sprite named {VAULT_PREFIX}* with the label "
-            f"{VAULT_LABEL} and its template's labels, or any {NAMESPACE}* Sprite that exists now",
+            f"{VAULT_LABEL} and the labels of {TEMPLATE}, or any such Sprite that exists now",
         )
 
 
@@ -371,13 +371,13 @@ def separate_control(bench: Bench, copy: str) -> None:
     try:
         tried = bench.api.exec(copy, ["sh", "-c", f"sprite-env sprite create {other} 2>&1; true"])
     except ApiError:
-        bench.run.settle(other)
+        bench.run.destroy(other)
         raise
     said = tried.stdout.lower().replace(other, "")
     refused = re.search(r"\b403\b|forbidden", said)
     if refused and bench.api.get_sprite(other) is None:
-        bench.run.never_made(other)
-    elif bench.run.settle(other):
+        bench.run.refused(other)
+    elif bench.run.destroy(other):
         bench.report("separate/control", "FAIL", "the copy created another Sprite")
         return
     if refused:

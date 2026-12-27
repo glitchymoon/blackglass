@@ -223,9 +223,111 @@ def test_a_name_that_already_exists_is_not_ours_to_delete() -> None:
 
         with pytest.raises(ApiError, match="already_exists"):
             run.create("tpl", {})
-        assert run.cleanup() == []
+        [left] = run.cleanup()
+        assert "left alone" in left
 
     assert standin.deleted == []
+
+
+def test_a_refused_create_does_not_make_the_name_ours() -> None:
+    standin = StandIn()
+
+    def taken_meanwhile(request: Request) -> Response | None:
+        if request.method == "POST" and request.url.path == "/v1/sprites":
+            standin.add(json.loads(request.content)["name"])
+            return Response(403, json={"error": "not allowed"})
+        return None
+
+    standin.hook = taken_meanwhile
+
+    command(standin, "sealed", "--yes")
+
+    assert len(standin.sprites) == 1
+    assert standin.deleted == []
+
+
+def test_a_refused_fork_does_not_lose_track_of_a_copy_that_is_still_there() -> None:
+    standin = StandIn()
+    with httpx2.Client(transport=httpx2.MockTransport(standin.handle)) as http:
+        run = Run(Sprites(http, ORG_KEY, Redactor(), standin.clock), standin.clock, "bbbbbb")
+        name = run.create("copy", {})
+        standin.hook = lambda r: Response(409, json={}) if r.method == "POST" else None
+
+        with pytest.raises(ApiError):
+            run.create("copy", {})
+
+        assert run.holds(name)
+        assert run.cleanup() == []
+
+    assert standin.sprites == {}
+
+
+@pytest.mark.parametrize("delay", [20, 70, 400])
+def test_a_template_that_appears_late_keeps_its_place(delay: int) -> None:
+    standin = StandIn()
+    due: list[tuple[float, str]] = []
+
+    def hook(request: Request) -> Response | None:
+        if due and standin.clock.now >= due[0][0]:
+            standin.add(due.pop()[1])
+        if request.method == "POST" and request.url.path == "/v1/sprites" and not standin.created:
+            name = json.loads(request.content)["name"]
+            standin.created.append(name)
+            due.append((standin.clock.now + delay, name))
+            raise httpx2.ReadTimeout("slow", request=request)
+        return None
+
+    standin.hook = hook
+
+    outcome = command(standin, "all", "--yes")
+
+    assert standin.peak <= 2
+    if due:
+        assert "NOT REMOVED: Sprite" in outcome.output
+    else:
+        assert standin.sprites == {}
+        assert outcome.lines[-1] == "Nothing from this run is left."
+
+
+@pytest.mark.parametrize("late_by", [0, 20])
+def test_a_sprite_that_stays_in_deletion_is_named(late_by: int) -> None:
+    standin = StandIn()
+
+    def hook(request: Request) -> Response | None:
+        if request.method == "POST" and request.url.path == "/v1/sprites":
+            standin.api(request)
+            raise KeyboardInterrupt
+        for sprite in standin.sprites.values():
+            sprite["status"] = "deleting"
+        if standin.sprites and standin.clock.now < start + late_by:
+            return Response(404, json={}) if "/sprites/" in request.url.path else None
+        return Response(204) if request.method == "DELETE" else None
+
+    standin.hook = hook
+    start = standin.clock.now
+
+    outcome = command(standin, "sealed", "--yes")
+
+    assert standin.sprites
+    assert "still being deleted" in outcome.output
+    assert "Nothing from this run is left." not in outcome.output
+    assert standin.clock.now - start < 200
+
+
+def test_a_grant_that_could_not_be_deleted_is_tried_again() -> None:
+    standin = StandIn()
+    failures = [Response(500, json={"error": "boom"})] * 3
+
+    def hook(request: Request) -> Response | None:
+        grant = request.url.path.startswith("/v1/service-grants/")
+        return failures.pop() if grant and failures else None
+
+    standin.hook = hook
+
+    outcome = command(standin, "reachable", "--yes")
+
+    assert standin.grants == {}
+    assert outcome.lines[-1] == "Nothing from this run is left."
 
 
 def test_a_grant_that_already_exists_is_not_ours_to_delete() -> None:
@@ -236,7 +338,8 @@ def test_a_grant_that_already_exists_is_not_ours_to_delete() -> None:
 
         with pytest.raises(ApiError, match="already_exists"):
             run.grant("public", "http", "a", "b")
-        assert run.cleanup() == []
+        [left] = run.cleanup()
+        assert "left alone" in left
 
     assert len(standin.grants) == 1
 
