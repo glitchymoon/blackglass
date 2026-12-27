@@ -60,6 +60,7 @@ _CURRENCY = re.compile(
 )
 _LOOKS_LIKE_MONEY = re.compile(rf"{_SIGN}?+{_MONEY}", re.I)
 _LARGE = re.compile(rf"{_SIGN}?+(?:{_GROUPED}|\d{{4}}|\d++[,.]\d\d(?!\d)|{_MONEY})", re.I)
+_YEAR = re.compile(r"(?:19|20)\d\d")
 _LARGE_IN_WORD = re.compile(rf"\d++[,.'\u2019]\d|\d{{4}}|\d++{_MAGNITUDE}", re.I)
 # What can stand between a currency and its number, also from one table cell or line to the next.
 _GAP_BEFORE = re.compile(
@@ -90,6 +91,8 @@ _YEARS = re.compile(rf"(?:(?:19|20)\d\d{_SEPARATOR}){{2,}}(?:19|20)\d\d")
 _DATE = re.compile(r"(?:\d{4}([.\-])\d{1,2}\1\d{1,2}|\d{1,2}([.\-])\d{1,2}\2\d{4})(?=\s|\Z)")
 
 _COUNT_LABEL = re.compile(r"tokens", re.I)
+# With these labels, "password->hunter2" is no code. "token->next2" and "key->size1" often are.
+_PASSWORD_LABEL = re.compile(r"pass|pwd|pin", re.I)
 _KEY_CELL = re.compile(r"key\W*\|", re.I)
 _LABEL_SEP = rf"(?:{_HORIZONTAL}|[-_])*+"
 _QUOTES = {
@@ -114,7 +117,9 @@ _ASSIGNMENT = re.compile(
     rf"(?!{WORD})[{_CLOSING_QUOTES}]?\]?{_MARKS}(?:"
     rf"(?P<strong>{_HORIZONTAL}*+(?:\([^(){_LINE_BREAKS}]*+\){_HORIZONTAL}*+)?{_MARKS}"
     rf"(?:(?<={_HORIZONTAL})is{_HORIZONTAL}*+)?+(?::=|={{1,3}}>?|::?|\u2192)(?:[*_~`]{{1,3}}+(?=\s))?+)|"
-    rf"(?P<weak>{_HORIZONTAL}++(?:is|-{{1,2}}>|-|\|)(?={_HORIZONTAL}))|"
+    # Not "def token(self) -> str:", so the brackets need a space before them.
+    rf"(?P<arrow>(?:{_HORIZONTAL}++\([^(){_LINE_BREAKS}]*+\))?+{_HORIZONTAL}*+-{{1,2}}>)|"
+    rf"(?P<weak>{_HORIZONTAL}++(?:is|-|\|)(?={_HORIZONTAL}))|"
     rf"(?(api){_HORIZONTAL}++|(?!)))",
     re.I,
 )
@@ -163,20 +168,26 @@ def _assignments(text: str) -> Iterator[Match]:
     line_start = 0
     while label := _ASSIGNMENT.search(text, offset):
         strong = label["strong"] is not None
-        passphrase = strong and label["passphrase"] is not None
-        padding = (_SPACES if strong else _INLINE_SPACES).match(text, label.end())
+        arrow = label["arrow"] is not None
+        passphrase = (strong or arrow) and label["passphrase"] is not None
+        padding = (_SPACES if strong or arrow else _INLINE_SPACES).match(text, label.end())
         start = offset = padding.end() if padding is not None else label.end()
         if start == len(text):
             return
 
         # In a table, "Key" often heads something else.
-        needs_digit = not strong and (label["weak"] is None or _KEY_CELL.fullmatch(label[0]))
+        needs_digit = label["api"] is not None and not (strong or arrow or label["weak"])
+        needs_digit = needs_digit or (not strong and _KEY_CELL.fullmatch(label[0]) is not None)
         if not strong:
             next_label = _ASSIGNMENT.match(text, start)
             if next_label is not None and next_label["strong"] is not None:
                 continue
 
-        if strong:
+        glued = arrow and (padding is None or not label["arrow"][0].isspace())
+        if glued and not _PASSWORD_LABEL.match(label[0]):
+            continue
+
+        if strong or arrow:
             below = _LINE_BREAK.search(text, label.end(), start) is not None
             structure = (_STRUCTURE_BELOW if below else _STRUCTURE).match(text, start)
             if structure is not None:
@@ -236,7 +247,9 @@ def _assignments(text: str) -> Iterator[Match]:
             offset = start
             candidate = text[start:end]
             if quoted is None:
-                candidate = _PROSE_END.sub("", candidate.lstrip("*_~"))
+                candidate = _PROSE_END.sub("", candidate.lstrip("*_~")).rstrip(":")
+                if candidate.casefold() in _NOT_A_SECRET:
+                    continue  # -> AccessToken | None:
             if not any(map(str.isalnum, candidate)):
                 continue
             if needs_digit:
@@ -285,7 +298,8 @@ def _amounts(text: str) -> Iterator[Match]:
 
     From left to right, a number takes the currency before it, or else the one after it. In
     "5 USD 6" the 6 comes too late for either, but it is as likely to be the amount. So it is
-    hidden too, except in "| 5,000 USD | 6 |", where the 5,000 is clearly the amount.
+    hidden too, as in "| 5 | USD | 6 |" and "2024 USD: 6". In "| 5 USD | 6 |", "5 USD: 6" and
+    on two lines, the 5 is clearly the amount, so the 6 must look like money itself.
     """
     currencies = _CURRENCY.finditer(text)
     upcoming = next(currencies, None)
@@ -327,8 +341,7 @@ def _amounts(text: str) -> Iterator[Match]:
         elif upcoming is not None and (after := _currency_after(text, number, upcoming)):
             start, end = number.start(), upcoming.end()
             taken = end
-            apart = any(after.group("cell", "line", "open"))
-            shared = apart or not _LOOKS_LIKE_MONEY.search(text, *number.span())
+            shared = any(after.group("cell", "line", "open")) or bool(_YEAR.fullmatch(number[0]))
             if after["open"]:
                 end += 1
             if after["bracket"] and text.startswith("(", max(start - 1, 0)):
@@ -337,8 +350,12 @@ def _amounts(text: str) -> Iterator[Match]:
             before is not None
             and (
                 shared
-                or not (before["cell"] or before["line"])
-                or _LOOKS_LIKE_MONEY.search(text, *number.span())
+                or not any(before.group("colon", "cell", "line"))
+                or (
+                    _contains(_LOOKS_LIKE_MONEY, text, number)
+                    # A postcode, for example.
+                    and not (before["line"] and number[0].isdecimal())
+                )
             )
         ):
             start, end = number.span()
@@ -346,6 +363,11 @@ def _amounts(text: str) -> Iterator[Match]:
             continue
         last = end
         yield Match(start, end, ValueKind.AMOUNT, Reason.AMOUNT)
+
+
+def _contains(kind: re.Pattern[str], text: str, number: re.Match[str]) -> bool:
+    # A very long one is no small count, and searching it could take very long.
+    return len(number[0]) > 80 or kind.search(text, *number.span()) is not None
 
 
 def _touches_word(text: str, number: re.Match[str]) -> bool:
@@ -360,9 +382,9 @@ def _currency_before(
     if currency is None or currency["name"]:
         return None
     gap = _GAP_BEFORE.fullmatch(text, currency.end(), number.start())
-    if gap is None or (gap["line"] and not _LARGE.search(text, *number.span())):
+    if gap is None or (gap["line"] and not _contains(_LARGE, text, number)):
         return None
-    if currency["unclear"] and not _LOOKS_LIKE_MONEY.search(text, *number.span()):
+    if currency["unclear"] and not _contains(_LOOKS_LIKE_MONEY, text, number):
         return None
     return gap
 
@@ -373,12 +395,12 @@ def _currency_after(
     gap = _GAP_AFTER.fullmatch(text, number.end(), max(number.end(), currency.start()))
     if gap is None:
         return None
-    if currency["unclear"] and not _LOOKS_LIKE_MONEY.search(text, *number.span()):
+    if currency["unclear"] and not _contains(_LOOKS_LIKE_MONEY, text, number):
         return None
     # In "iPhone15 USD 999" the 15 is part of a name.
     if gap[0] and _touches_word(text, number) and not _LARGE_IN_WORD.match(text, number.start()):
         return None
-    if gap["line"] and not _LARGE.search(text, *number.span()):
+    if gap["line"] and not _contains(_LARGE, text, number):
         return None
     # "Room 5 $10" and "| 3 | USD 10 |": the currency is that of the next number.
     if (gap["cell"] or gap["line"]) and _BESIDE_NUMBER.match(text, currency.end()):

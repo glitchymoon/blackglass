@@ -159,6 +159,11 @@ All of these stay inside the vault. Only the counts in the receipt leave it.
   a space. HTML tags and links are not skipped.
 - They also read full-width, bold, circled and small capital letters, and the common Cyrillic and
   Greek look-alikes, as the plain ones. Other look-alikes are not known.
+- A number takes the currency right before it, or else the one right after it. If a year, or a
+  number in another table cell, took the one after it, the next number is hidden too, because it
+  can be the amount just as well.
+- `password -> value` counts as a secret only if the value holds a digit or a symbol, because
+  arrows are common in code. After `passphrase` any value counts.
 - Currency codes that often mean something else, such as `PHP`, count only beside a number that
   looks like money.
 - A hidden secret counts as a leak wherever it appears, even inside a longer word. One of three

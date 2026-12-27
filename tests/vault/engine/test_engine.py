@@ -351,6 +351,46 @@ def test_formatting_inside_a_value_does_not_hide_it(text: str, expected: str) ->
     assert engine.restore(masked.text, masked, masked.text).text == text
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("password (prod) -> hunter2", "password (prod) -> [SECRET_1]"),
+        ("PIN (door) --> 4821", "PIN (door) --> [SECRET_1]"),
+        ("password->hunter2!", "password->[SECRET_1]"),
+        ("pin ->4821", "pin ->[SECRET_1]"),
+        ("password ->\nhunter2", "password ->\n[SECRET_1]"),
+        ("passphrase --> correct-horse battery staple", "passphrase --> [SECRET_1]"),
+        ("api key -> sk1234", "api key -> [SECRET_1]"),
+        ("def password(self) -> str:", None),
+        ("def verify(self) -> AccessToken | None:\n    if x is None:", None),
+        ("token->next2(); this->key->data[0]", None),
+    ],
+)
+def test_an_arrow_can_lead_to_a_secret_but_not_in_code(text: str, expected: str | None) -> None:
+    assert engine.mask(text, ()).text == (expected or text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("| Desk | 50 USD | 3 |\nStep 3", "| Desk | [AMOUNT_1] | 3 |\nStep 3"),
+        ("Lunch 50 USD\n2025-01-02 Taxi", "Lunch [AMOUNT_1]\n2025-01-02 Taxi"),
+        ("500 USD\n10115 Berlin", "[AMOUNT_1]\n10115 Berlin"),
+        ("500 USD\n6,000", "[AMOUNT_1]\n[AMOUNT_2]"),
+        ("5,000 USD: 3 people", "[AMOUNT_1]: 3 people"),
+        ("| 1 | USD | 500 |", "| [AMOUNT_1] | [AMOUNT_2] |"),
+        ("Revenue 2024 USD: 500", "Revenue [AMOUNT_1]: [AMOUNT_2]"),
+        ("Revenue 2024 USD\n5,000", "Revenue [AMOUNT_1]\n[AMOUNT_2]"),
+        ("Revenue 2024 (USD): 500", "Revenue [AMOUNT_1]: [AMOUNT_2]"),
+        ("| 50 USD | 5,000 |", "| [AMOUNT_1] | [AMOUNT_2] |"),
+    ],
+)
+def test_a_number_after_a_priced_one_is_hidden_only_if_it_may_be_the_price(
+    text: str, expected: str
+) -> None:
+    assert engine.mask(text, ()).text == expected
+
+
 def test_every_long_secret_is_reported_and_hidden_in_any_order() -> None:
     long = "x9" * 550
     masked = engine.mask(f"password: winter-moon\npassword: {long}", ())
@@ -376,6 +416,7 @@ def test_every_long_secret_is_reported_and_hidden_in_any_order() -> None:
         "key | \u201c",
         "pin:>\ra\r",
         "key:|\u2028",
+        "password->\n",
     ],
 )
 def test_repeated_text_takes_no_long_time(repeated: str) -> None:
@@ -383,6 +424,14 @@ def test_repeated_text_takes_no_long_time(repeated: str) -> None:
     start = perf_counter()
     engine.mask(text, TERMS)
     assert perf_counter() - start < 5
+
+
+@pytest.mark.parametrize("start", ["100", "USD\n100", "PHP 100"])
+@pytest.mark.parametrize("end", [",1234 USD", "5"])
+def test_a_long_run_of_groups_takes_no_long_time(start: str, end: str) -> None:
+    started = perf_counter()
+    engine.mask(start + ",234" * 50_000 + end, ())
+    assert perf_counter() - started < 5
 
 
 def test_long_runs_after_a_label_or_currency_take_no_long_time() -> None:
