@@ -1,11 +1,12 @@
 """Dates of birth. Other dates stay readable, because an AI tool needs most of them.
 
-The masked text is read again to look for leaks. So nothing here may look past one of our own
-placeholders, or the next ordinary date would take the place of the one that was hidden.
+Only for the original text, once. In masked text a placeholder stands where the date was, and the
+next ordinary date would take its place.
 """
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Final
 
 from contracts import ValueKind
@@ -16,14 +17,15 @@ type _Span = tuple[int, int]
 
 _JOIN: Final = r"[\s_-]{0,3}"
 _LABEL: Final = re.compile(
-    rf"(?<!{WORD})(?:"
-    r"(?P<born>born)(?!\s+by\b)"  # "costs born by the client"
+    # Also inside "patientDob".
+    rf"(?:(?<!{WORD})|(?-i:(?<=[a-z])(?=[A-Z])))(?:"
+    r"(?P<born>born)(?!\s+(?:by|before|after|since|until|between)\b)"  # "costs born by the client"
     r"|(?<=\()(?P<short>b\.?)(?=[ ]?\d)"
-    r"|d(?:[./-][ ]?)?o(?:[./-][ ]?)?b(?P<dobs>s)?\b\.?"
-    rf"|(?:date(?P<dates>s)?|year|month|day)(?:{_JOIN}and{_JOIN}place)?{_JOIN}of{_JOIN}births?"
+    r"|d[ ./-]{0,2}o[ ./-]{0,2}b(?P<dobs>s)?\b\.?"
+    rf"|(?P<place>place(?:{_JOIN}and{_JOIN}|/))?(?:date(?P<dates>s)?|year|month|day)"
+    rf"(?:(?:{_JOIN}and{_JOIN}|/)place)?{_JOIN}of{_JOIN}births?"
     rf"|birth{_JOIN}(?:date|day)(?P<birthdays>s)?"
-    # Our own placeholder is no label.
-    rf")(?!{WORD}|_\d)",
+    rf")(?!{WORD})",
     re.IGNORECASE,
 )
 
@@ -38,7 +40,7 @@ _SLASH: Final = r"[ ]?[/.\u2010-\u2015-][ ]?"
 _YEAR: Final = r"(?:(?:19|20)\d\d|['\u2019]?\d\d)"
 _DATE: Final = (
     r"(?<![\d.])(?:"
-    rf"\d{{4}}{_SLASH}\d{{1,2}}{_SLASH}\d{{1,2}}"
+    rf"\d{{4}}{_SLASH}(?:\d{{1,2}}|{_MONTH}){_SLASH}\d{{1,2}}"
     rf"|\d{{1,2}}{_SLASH}\d{{1,2}}{_SLASH}(?:\d{{4}}|\d\d)"
     rf"|\d{{1,2}}[ ]\d{{1,2}}[ ]\d{{4}}|\d{{1,2}}{_SLASH}\d{{4}}"
     rf"|{_DAY}(?:{_GAP}|[ ]of[ ]|[ ]day[ ]of[ ])?{_MONTH}(?:(?:{_GAP})?{_YEAR})?"
@@ -48,17 +50,20 @@ _DATE: Final = (
 )
 _ANY_DATE: Final = re.compile(_DATE, re.IGNORECASE)
 
-_NOT_OURS: Final = r"(?!\[[A-Z]+_\d)"
+# Spaces, or the dots and lines of a form.
+_BLANK: Final = r"(?:[^\w\n]|_)"
+_FORMAT_HINT: Final = r"(?:\([^()\n]{0,30}\)|[\[(]?(?:[dmy]{1,4}[ ./-]?){2,3}(?![^\W\d_])[\])]?)"
+_WEEKDAY: Final = r"(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]{0,6}\.?,?[ ])?"
 # "DOB (dd/mm/yyyy): ", a form with the date a line or two below, "date of birth for Mrs A is".
 _AFTER_LABEL: Final = re.compile(
-    rf"(?:[ ]?\([^()\n]{{0,30}}\))?(?:{_NOT_OURS}[^\w\n]){{0,12}}"
-    rf"(?:\r?\n(?:{_NOT_OURS}[^\w\n]){{0,20}}){{0,3}}"
-    rf"(?:(?!(?:before|after|by|since|until)\b)[^\W\d_]+[.']?[ ]){{0,6}}?(?P<date>{_DATE})",
+    rf"[ ]{{0,3}}{_FORMAT_HINT}?{_BLANK}{{0,80}}(?:\r?\n{_BLANK}{{0,80}}){{0,3}}"
+    rf"(?:(?!(?:before|after|by|since|until)\b)[^\W\d_]+(?:[.':][ ]?|[ ])){{0,6}}?"
+    rf"{_WEEKDAY}(?P<date>{_DATE})",
     re.IGNORECASE,
 )
-# "born in St. Ives on 3 May 1980". A sentence that ended is about something else.
+# As in "born in St. Ives on 3 May 1980". A sentence that ended is about something else.
 _AFTER_BORN: Final = re.compile(
-    rf"(?:(?:{_NOT_OURS}(?:[^\n.;!?]|[.](?!\s)|(?<=\bst)[.])){{0,60}}?"
+    rf"(?:(?:[^\n.;!?]|[.](?!\s)|(?<=\bst)[.]|(?<=\b[a-z])[.]){{0,60}}?"
     rf"|(?:[ ][^\W\d_]+){{0,4}}[ ]?\r?\n[ ]{{0,8}}(?:[^\W\d_]+[ ]){{0,4}})(?P<date>{_DATE})",
     re.IGNORECASE,
 )
@@ -71,8 +76,11 @@ _BEFORE: Final = re.compile(
     re.IGNORECASE,
 )
 
-_SEPARATORS: Final = ("\t", "|", ";", ",", "  ")
+_WIDE: Final = "  "
+_SEPARATORS: Final = ("\t", "|", ";", ",", _WIDE)
+_FILLED_IN: Final = re.compile(r"[ ]?[:=][ ]?\w")
 _MAX_HEADING: Final = 40
+_MAX_COLUMNS: Final = 20
 _SPACES: Final = re.compile(r"[ ]{2,}")
 
 
@@ -83,7 +91,8 @@ def birth_dates(text: str) -> Iterator[Match]:
 
 def _spans(text: str) -> Iterator[_Span]:
     for label in _LABEL.finditer(text):
-        after = _AFTER_BORN if label["born"] else _AFTER_LABEL
+        # A place can stand before the date: "Leeds, 12 September 1958".
+        after = _AFTER_BORN if label["born"] or label["place"] else _AFTER_LABEL
         found = after.match(text, label.end())
         several = label["born"] or label["dobs"] or label["dates"] or label["birthdays"]
         while found:
@@ -94,41 +103,80 @@ def _spans(text: str) -> Iterator[_Span]:
     yield from _table_spans(text)
 
 
+@dataclass
+class _Table:
+    separator: str
+    headings: list[_Span]
+    columns: set[int]
+
+    def find(self, line: str) -> Iterator[_Span]:
+        """The birth dates of one row, also if it has a cell too many or too few."""
+        cells = _cells(line, self.separator)
+        if len(cells) < 2:
+            return
+        extra = len(cells) - len(self.headings)
+        if len(self.columns) > _MAX_COLUMNS:
+            # No real table, and one column at a time would take very long.
+            yield from (date.span() for date in _ANY_DATE.finditer(line))
+            return
+        for column in self.columns:
+            if extra and self.separator == _WIDE:
+                yield from self._below(line, column)
+                continue
+            # A comma inside an address, say, moves the cells after it.
+            for index in {column, column + extra}:
+                if 0 <= index < len(cells) and (date := _ANY_DATE.search(line, *cells[index])):
+                    yield date.span()
+
+    def _below(self, line: str, column: int) -> Iterator[_Span]:
+        start, end = self.headings[column]
+        if column + 1 < len(self.headings):
+            end = self.headings[column + 1][0] - 1
+        for date in _ANY_DATE.finditer(line):
+            if date.start() < end and date.end() > start:
+                yield date.span()
+
+
 def _table_spans(text: str) -> Iterator[_Span]:
     """The dates in a column headed "DOB", or in a row that starts with it."""
-    separator, columns, width = "", frozenset[int](), 0
+    table: _Table | None = None
     offset = 0
     for whole_line in text.splitlines(keepends=True):
         line = whole_line.rstrip("\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029")
-        if _LABEL.search(line):
-            separator, columns, width = _headings(line)
-            for start, end in _row_spans(line):
+        has_label = _LABEL.search(line) is not None
+        if not line.strip():
+            table = None
+        elif has_label and (new := _headings(line)):
+            if table and (table.separator, len(table.headings)) == (
+                new.separator,
+                len(new.headings),
+            ):
+                new.columns |= table.columns  # it may be a row with a remark such as "DOB unknown"
+            table = new
+        else:
+            spans = set(table.find(line) if table else ())
+            if has_label:
+                spans.update(_row_spans(line))
+            for start, end in spans:
                 yield offset + start, offset + end
-        elif separator:
-            cells = _cells(line, separator)
-            # A line of prose has commas too, but not as many as the headings.
-            exact = separator not in "\t|"
-            if len(cells) < 2 or (exact and len(cells) != width):
-                separator = ""
-            else:
-                for index, (start, end) in enumerate(cells):
-                    if index in columns and (date := _ANY_DATE.search(line, start, end)):
-                        yield offset + date.start(), offset + date.end()
         offset += len(whole_line)
 
 
-def _headings(line: str) -> tuple[str, frozenset[int], int]:
-    if not _ANY_DATE.search(line):
-        for separator in _SEPARATORS:
-            cells = _cells(line, separator) if separator in line else []
-            columns = frozenset(
-                index
-                for index, (start, end) in enumerate(cells)
-                if _is_heading(line[start:end], strict=separator not in "\t|")
-            )
-            if columns:
-                return separator, columns, len(cells)
-    return "", frozenset(), 0
+def _headings(line: str) -> _Table | None:
+    if _ANY_DATE.search(line):
+        return None
+    for separator in _SEPARATORS:
+        cells = _cells(line, separator) if separator in line else []
+        if sum(1 for start, end in cells if line[start:end].strip()) < 2:
+            continue
+        columns = {
+            index
+            for index, (start, end) in enumerate(cells)
+            if _is_heading(line[start:end], strict=separator not in "\t|")
+        }
+        if columns:
+            return _Table(separator, cells, columns)
+    return None
 
 
 def _is_heading(cell: str, *, strict: bool) -> bool:
@@ -136,6 +184,8 @@ def _is_heading(cell: str, *, strict: bool) -> bool:
     cell = cell.strip()
     if len(cell) > _MAX_HEADING or not (label := _LABEL.search(cell)):
         return False
+    if _FILLED_IN.match(cell, label.end()):
+        return False  # "DOB: not known"
     return not strict or not label["born"] or label[0] == cell.strip("\"'")
 
 
@@ -153,7 +203,7 @@ def _row_spans(line: str) -> Iterator[_Span]:
 
 def _cells(line: str, separator: str) -> list[_Span]:
     """Where each cell is. A separator between quotes is text, unless a quote never closes."""
-    if separator == "  ":
+    if separator == _WIDE:
         breaks = [match.span() for match in _SPACES.finditer(line)]
     else:
         breaks: list[_Span] = []

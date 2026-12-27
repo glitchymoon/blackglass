@@ -2,7 +2,6 @@ import re
 from collections.abc import Iterator
 
 from contracts import PLACEHOLDER_PATTERN, ValueKind
-from vault.engine._birth_dates import birth_dates
 from vault.engine._matches import UNSPACED, WORD, Match, in_word
 from vault.interfaces import Reason
 
@@ -290,8 +289,6 @@ def secrets(text: str) -> Iterator[Match]:
 
 
 def personal_data(text: str) -> Iterator[Match]:
-    # Before phone numbers, because "12 09 1958" could be either and the first one counts.
-    yield from birth_dates(text)
     yield from _amounts(text)
     yield from _emails(text)
     yield from _phones(text)

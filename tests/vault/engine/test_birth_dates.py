@@ -79,6 +79,25 @@ def test_a_date_of_birth_is_hidden_in_every_form(sentence: str, date: str) -> No
             "Open at nine.\nDOB 12/09/1958 1/2/26 2/2/26 3/2/26 4/2/26\nAll well.",
             "Open at nine.\nDOB [BIRTHDATE_1] 1/2/26 2/2/26 3/2/26 4/2/26\nAll well.",
         ),
+        (
+            "Date of Birth:                      12/09/1958",
+            "Date of Birth:                      [BIRTHDATE_1]",
+        ),
+        ("Date of birth .............. 12/09/1958", "Date of birth .............. [BIRTHDATE_1]"),
+        ("Date of birth ____________ 12/09/1958", "Date of birth ____________ [BIRTHDATE_1]"),
+        ("Date of Birth DD/MM/YYYY\n12/09/1958", "Date of Birth DD/MM/YYYY\n[BIRTHDATE_1]"),
+        ("Date of birth [dd/mm/yyyy]: 12/09/1958", "Date of birth [dd/mm/yyyy]: [BIRTHDATE_1]"),
+        ('{"patientDob": "1958-09-12"}', '{"patientDob": "[BIRTHDATE_1]"}'),
+        (
+            "Place and date of birth: Leeds, 12/09/1958",
+            "Place and date of birth: Leeds, [BIRTHDATE_1]",
+        ),
+        ("Date/place of birth: 12/09/1958", "Date/place of birth: [BIRTHDATE_1]"),
+        ("DOB: Fri, 12 Sep 1958", "DOB: Fri, [BIRTHDATE_1]"),
+        ("Date of birth of patient: 12/09/1958", "Date of birth of patient: [BIRTHDATE_1]"),
+        ("D O B: 12/09/1958", "D O B: [BIRTHDATE_1]"),
+        ("DOB: 1958-Sep-12", "DOB: [BIRTHDATE_1]"),
+        ("born in Washington D.C. on 12 May 1958", "born in Washington D.C. on [BIRTHDATE_1]"),
         ("Her birthday is 3 May.", "Her birthday is [BIRTHDATE_1]."),
         ("3 May 1980 (DOB)", "[BIRTHDATE_1] (DOB)"),
         ("3 May 1980 is his date of birth", "[BIRTHDATE_1] is his date of birth"),
@@ -134,6 +153,43 @@ def test_tables_are_read_as_people_write_them(table: str, date: str) -> None:
     assert masked(table.format(date)) == table.format(HIDDEN)
 
 
+A, B, C = "12/09/1958", "03/04/1960", "05/06/1970"
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        (
+            "Name        DOB         Ward    Joined\nAnn Poe     {}  4       01/02/2020\n"
+            "Bob Lee     {}          01/02/2021\nCat Day     {}  6       01/02/2022"
+        ),
+        "name,dob,note\nAnn,{},ok\nCat,{},born in Leeds\nDan,{},ok",
+        "Name|DOB|Note\nAnn|{}|DOB confirmed\nEve||DOB unknown\nBob|{}|ok\nCat|{}|ok",
+        "name,home,dob\nAnn,1 High St, Leeds,{}\nBob,Leeds,{}\nCat,York,{}",
+        'name,home,dob,sex\nAnn,"1 High St\nLeeds",{},F\nBob,Leeds,{},M\nCat,York,{},F',
+    ],
+)
+def test_one_odd_row_does_not_end_a_table(table: str) -> None:
+    hidden = [f"[BIRTHDATE_{number}]" for number in (1, 2, 3)]
+    assert masked(table.format(A, B, C)) == table.format(*hidden)
+
+
+@pytest.mark.parametrize("separator", ["\t", " | ", "; ", ", ", "  "])
+def test_a_log_below_the_patient_stays_readable(separator: str) -> None:
+    log = "".join(f"\n{day:02d}/02/2026{separator}Seen by GP" for day in range(1, 9))
+    text = f"Name{separator}Ann Poe\nDOB: {{}}{separator}Ward 4{log}\nAll well."
+    assert masked(text.format(A)) == text.format(HIDDEN)
+
+
+def test_linked_records_do_not_hide_the_whole_document() -> None:
+    parts = ["DOB: 12/09/1958  Ward 4\n"]
+    parts += [f"0{k}/02/2026  Seen\n\nDOB: 1{k}/09/1958  Seen 0{k}/02/2026\n" for k in range(1, 6)]
+    text = masked("".join(parts) + "01/06/2026  Seen\n\nThe rest is ordinary text.")
+    assert text.count("[BIRTHDATE_") == 6
+    assert text.count("/02/2026") == 10
+    assert text.endswith("The rest is ordinary text.")
+
+
 def test_a_row_of_birth_dates_hides_nothing_else() -> None:
     text = "Field,Ann,Bob,Cat,Dan,Eve\nDOB,{},{},{},{},{}\nStart,1/1/2020,,,,\nAll five work here."
     dates = ("1/2/1981", "2/3/1982", "3/4/1983", "4/5/1984", "5/6/1985")
@@ -153,6 +209,8 @@ def test_a_row_of_birth_dates_hides_nothing_else() -> None:
         "newborn care, 2026 edition",
         "Costs born by the client from 1 January 2026",
         "DOB: n/a, start date: 1 May 2024",
+        "DOB: not known\tWard 4\n03/02/2026\tSeen",
+        "Children born after 1 September 2020",
         "Employee must supply date of birth before 1 May 2024",
         "Mrs A, born in Leeds, left.\nOn Monday, 3 May 2026, she came back.",
     ],
@@ -187,4 +245,5 @@ def test_wide_and_empty_tables_take_no_longer_than_their_length() -> None:
     masked("DOB|x\n" + " " * 300_000 + "|1\n")
     masked("DOB|" * 25_000 + "\n" + "a|" * 50_000 + "\n")
     masked('DOB,"' + 'a,"' * 60_000)
+    masked("DOB  " * 25_000 + "\n" + "1/1/20  " * 25_000 + "\n")
     assert time.monotonic() - started < 10
