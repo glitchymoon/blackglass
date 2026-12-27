@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-# The two attempts of the isolation drill in docs/contract.md, each limited to 3 seconds.
+# The two servers of the isolation drill in docs/contract.md, with its limit of 3 seconds.
 DRILL_ADDRESS = ("1.1.1.1", 443)
 DRILL_URL = "https://example.com/"
 SECONDS = 3

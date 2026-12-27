@@ -26,10 +26,14 @@ async def _failed(host: str) -> bool:
     handshake needs an answer. It sends only the host's name, and nothing about the vault.
     """
     try:
+        context = ssl.create_default_context()
+    except OSError:  # A fault of our own, which must not read as a block.
+        return False
+    try:
         async with asyncio.timeout(_LIMIT_SECONDS):
             # The delay tries the next address while a silent one is still pending.
             _, writer = await asyncio.open_connection(
-                host, 443, ssl=ssl.create_default_context(), happy_eyeballs_delay=0.25
+                host, 443, ssl=context, happy_eyeballs_delay=0.25
             )
             # A clean TLS shutdown could outlast the limit.
             writer.transport.abort()

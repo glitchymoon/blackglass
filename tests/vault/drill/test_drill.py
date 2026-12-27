@@ -293,6 +293,15 @@ def test_fault_of_its_own_is_not_reported_as_blocked(monkeypatch: pytest.MonkeyP
     assert asyncio.run(NetworkDrill().run()) == NOT_BLOCKED
 
 
+def test_a_fault_before_the_attempts_is_not_reported_as_blocked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    redirect(monkeypatch, closed_port(), closed_port())
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "missing" / "keys"))
+
+    assert asyncio.run(NetworkDrill().run()) == NOT_BLOCKED
+
+
 def test_proxy_settings_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     async def scenario() -> None:
         async with serve(reply=b"HTTP/1.1 200 OK\r\n\r\n") as proxy:
