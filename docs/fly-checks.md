@@ -1,7 +1,24 @@
 # Fly.io checks
 
-What the design needs from Fly.io Sprites, according to the docs read on 2026-12-27. **Nothing here
-has run on Fly.io yet.** `scripts/fly/` checks it once there is an account.
+What the design needs from Fly.io Sprites, according to the docs read on 2026-12-27, and what
+`scripts/fly/` found there the same day.
+
+## Results on Fly.io, 2026-12-27
+
+| Check | Result |
+| --- | --- |
+| `sealed` | **The seal holds**: no request and no DNS query got out of a copy, and it was refused when it tried to remove its rules. The check still says FAIL, because a bare TCP connection to `1.1.1.1:443` opens: Fly's own proxy accepts it. Until change 4 below is made, the isolation drill says "not blocked" |
+| `reachable` | PASS |
+| `separate` | PASS. A grant works despite the deny-all rule, so none may ever have a vault as its source |
+| `lifecycle` | PASS: create 1.4 s, give token 3.0 s (before the first start), start 1.9 s, destroy 6.9 s. The narrow token did every step. UNKNOWN: whether it is refused everything else |
+| `sleep` | PASS: an unused copy was suspended, kept its process and woke with the right time. With a long `idle_timeout_ms` it stayed awake for the 2 minutes tested |
+| `speed` | PASS: about a page took 16.4 s, after 24.5 s to load the model. The vault must load it before it takes a document |
+
+Where the docs were wrong: a checkpoint's stream ends with a `complete` line, not the `info` line
+with its ID. Inside a Sprite the commands are `sprite-env policy network delete` and
+`sprite-env sprite create '{"id":"NAME"}'`.
+
+## Sources
 
 These are the **Sprites 2** docs. Every API request needs `Sprites-Api-Version: 2026-12-01`, or it
 is answered as Sprites 1, which differs. Fly's fuller reference, `ssh docs@sprites.dev`, was not
@@ -129,11 +146,10 @@ Most serious first.
    warm-stopped, which ends its process and loses the document and map. A suspended one may have
    its memory, document included, saved to Fly's storage. Set `"idle_timeout_ms": 2400000` (40 minutes)
    on the template; copies inherit it.
-4. **The isolation drill may report "not blocked" on a sealed vault** (unclear). Ports 443 and 80
-   pass through a Fly proxy that applies the rules, so the TCP connection to `1.1.1.1:443` may open
+4. **The isolation drill reports "not blocked" on a sealed vault** (confirmed). Ports 443 and 80
+   pass through a Fly proxy that applies the rules, so the TCP connection to `1.1.1.1:443` opens
    even though nothing gets through. The drill in `vault/src/vault/drill/` counts any opened
-   connection as not blocked. If `sealed` says only the connection opens, the drill and
-   `docs/contract.md` have to require an answer instead.
+   connection as not blocked. The drill and `docs/contract.md` have to require an answer instead.
 5. **The Free plan is too small for more than one session.** It allows 3 Sprites in all: broker,
    template and one vault. A broker that never sleeps is billed all month, and at $0.021875 per
    GB-hour it passes the $5 allowance if its VM uses more than about 0.3 GB. Passing $5 moves the

@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from tests.scripts.fly.standin import ORG_KEY, Request, Response, StandIn, command
+from tests.scripts.fly.standin import ORG_KEY, Request, Response, StandIn, command, wanted_inside
 
 from fly.api import ApiError, Redactor, Sprites
 from fly.bench import PROBE
@@ -398,8 +398,7 @@ def test_a_sprite_the_copy_made_late_is_removed_and_kept_its_place(delay: int) -
             standin.created.append(name)
             standin.add(name)
         if b"sprite create" in request.content:
-            command_line = json.loads(request.content)["argv"][2]
-            due.append((standin.clock.now + delay, command_line.split()[3]))
+            due.append((standin.clock.now + delay, wanted_inside(request)))
             raise httpx2.ReadTimeout("slow", request=request)
         return None
 
