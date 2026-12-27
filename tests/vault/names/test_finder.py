@@ -41,7 +41,7 @@ def found_in(text: str) -> set[str]:
         ("Hale and Sons Ltd", {"Sons Ltd"}),
         ("Mr A. Poe", {"A. Poe", "Poe"}),
         ("Mr Omar bin", {"Omar"}),
-        ("It was signed by Dr", set()),
+        ("It was signed by Dr", set[str]()),
         ("Mr Xi", {"Xi"}),
         ("Ms A Bee Cee Dee Eff Gee Haitch", {"A Bee Cee Dee Eff Gee", "Bee", "Cee", "Dee", "Eff",
               "Gee"}),
