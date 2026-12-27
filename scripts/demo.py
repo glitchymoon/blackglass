@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import secrets
+import signal
 import socket
 import ssl
 import subprocess
@@ -20,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from ipaddress import IPv4Address
 from pathlib import Path
+from types import FrameType
 from typing import Final
 from uuid import UUID
 
@@ -42,6 +44,7 @@ from broker.vaults import SpriteVaultManager, VaultSettings
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 DEMO: Final = ROOT / "demo"
+VAULT: Final = ROOT / "scripts" / "demo_vault.py"
 EMPLOYEE: Final = "employee-1"
 _STOP_SECONDS: Final = 5
 
@@ -127,11 +130,8 @@ class LocalVault:
             if not name.startswith("BROKER_") and name != "SSL_CERT_FILE"
         }
         self.process = subprocess.Popen(
-            [
-                *(sys.executable, "-m", "uvicorn", "vault.app:create_app", "--factory"),
-                *("--host", "127.0.0.1", "--port", str(self.port), "--log-level", "warning"),
-                *("--ssl-keyfile", str(key), "--ssl-certfile", str(certificate)),
-            ],
+            [sys.executable, str(VAULT), str(self.port), str(key), str(certificate)],
+            stdin=subprocess.PIPE,
             env=environment | {"VAULT_BROKER_TOKEN": self.token},
             cwd=ROOT,
             # Ctrl-C goes to the broker only, which then removes its vaults in order.
@@ -153,6 +153,8 @@ class LocalVault:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+            if self.process.stdin:
+                self.process.stdin.close()
 
 
 class LocalSprites:
@@ -233,6 +235,14 @@ def local_services(folder: Path, files: Mapping[str, Path]) -> tuple[Services, L
     return Services(box, LocalVaultManager(sprites), HttpVaultClient()), sprites
 
 
+def leave(_number: int, _frame: FrameType | None) -> None:
+    raise SystemExit(0)
+
+
+def hang_up(_number: int, _frame: FrameType | None) -> None:
+    signal.raise_signal(signal.SIGTERM)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="just demo", description=__doc__)
     parser.add_argument("--files", type=Path, help="use the .txt and .md files in this folder")
@@ -243,6 +253,10 @@ def main() -> None:
     employee = Employee(
         id=EMPLOYEE, password_hash=hash_password(password), mcp_token_hash=hash_token(token)
     )
+    # Uvicorn stops in order on SIGTERM and then raises it again. Leaving instead of dying there
+    # removes the folder below. A closed terminal sends SIGHUP, which gets the same treatment.
+    signal.signal(signal.SIGTERM, leave)
+    signal.signal(signal.SIGHUP, hang_up)
     with tempfile.TemporaryDirectory(prefix="blackglass-demo-") as folder:
         url = f"http://localhost:{port}"
         os.environ.update(
@@ -256,7 +270,7 @@ def main() -> None:
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
         )
-        services, _ = local_services(Path(folder), find_files(options.files))
+        services, sprites = local_services(Path(folder), find_files(options.files))
         app = create_app(services)
         print(
             f"""
@@ -272,7 +286,19 @@ This login works until you stop the demo with Ctrl-C.
 """,
             flush=True,
         )
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+        try:
+            # An AI tool keeps its connection open, so a stop must not wait for it.
+            uvicorn.run(
+                app,
+                host="127.0.0.1",
+                port=port,
+                log_level="warning",
+                timeout_graceful_shutdown=_STOP_SECONDS,
+            )
+        finally:
+            # A second Ctrl-C skips the broker's own cleanup.
+            for vault in sprites.vaults.values():
+                vault.stop()
 
 
 if __name__ == "__main__":
