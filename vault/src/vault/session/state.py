@@ -225,8 +225,9 @@ class Session:
 
     def _mask(self, document: Preparing) -> MaskedDocument:
         masked = self._engine.mask(readable(document.original), document.terms)
-        # The approval form sends the text back with CRLF line endings.
-        if len(masked.text.encode()) + masked.text.count("\n") > MAX_BODY_BYTES - _FORM_BYTES:
+        # The approval form sends the text back with CRLF line endings, also for a lone CR.
+        added = sum(masked.text.count(c) for c in "\r\n") - 2 * masked.text.count("\r\n")
+        if len(masked.text.encode()) + added > MAX_BODY_BYTES - _FORM_BYTES:
             raise ValueError("the masked text would not fit in an approval")
         return masked
 

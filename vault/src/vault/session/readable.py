@@ -16,8 +16,10 @@ _UNSEEN: Final = re.compile(
     "\U000e0000-\U000e0fff"  # tags and more variation selectors, which can spell out text
     "]"
 )
-_PAGE_BREAKS: Final = re.compile("[\x0b\x0c\x85]")
-_BLANK_BRAILLE: Final = "\u2800"
+_PAGE_BREAKS: Final = re.compile("[\x0b\x0c\x85\u2028\u2029]")
+# Blank Braille, and the mark that stands for a picture in copied text. Without a space in their
+# place, the words on both sides would become one, and the engine would miss a name there.
+_BLANKS: Final = re.compile("[\u2800\ufffc]")
 
 
 def readable(text: str) -> str:
@@ -25,4 +27,4 @@ def readable(text: str) -> str:
 
     Cleaning a clean text changes nothing.
     """
-    return _UNSEEN.sub("", _PAGE_BREAKS.sub("\n", text)).replace(_BLANK_BRAILLE, " ")
+    return _UNSEEN.sub("", _BLANKS.sub(" ", _PAGE_BREAKS.sub("\n", text)))

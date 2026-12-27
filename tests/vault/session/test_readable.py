@@ -49,6 +49,7 @@ OVERRIDE, ZERO_WIDTH = "\u202e", "\u200b"
         ("caf\u00e9\u200d\u00e9tude", "caf\u00e9\u00e9tude"),
         ("1\ufe0f\u20e3 \u2764\ufe0f", "1\u20e3 \u2764"),
         ("a\u2800b", "a b"),
+        ("a\u2028b\u2029c\ufffcd", "a\nb\nc d"),
     ],
 )
 def test_removes_what_nobody_can_see(text: str, shown: str) -> None:
@@ -153,12 +154,59 @@ def test_the_document_and_the_answer_are_cleaned_too(vault: Vault) -> None:
     assert answer["text"] == "done"
 
 
-def test_a_document_that_grows_too_long_to_approve_fails() -> None:
+def in_review_with_the_real_engine(document: str, *terms: str) -> str:
+    """What the employee is shown for this document."""
+    app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
+    broker = FakeBroker()
+    body = broker.ingest_request().model_copy(
+        update={
+            "document": document.encode(),
+            "company_terms": tuple(CompanyTerm(value=t, kind=ValueKind.COMPANY) for t in terms),
+        }
+    )
+    with open_client(app) as client:
+        assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success
+        employee = Employee(client, broker)
+        deadline = time.monotonic() + 5
+        while (page := employee.page())["page"] != "review":
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        return str(page["text"])
+
+
+@pytest.mark.parametrize(
+    ("document", "shown"),
+    [
+        ("password: alpha\u2800beta", "password: [SECRET_1] beta"),  # as with a space
+        ("PIN: 1234\u2800Password: hunter2", "PIN: [SECRET_1] Password: [SECRET_2]"),
+        ("PIN: 1234\u2800Acme Corp pays", "PIN: [SECRET_1] [COMPANY_1] pays"),
+        (
+            "Signed\ufffcAcme Corp\ufffca@b.com\ufffcc@d.com",
+            "Signed [COMPANY_1] [EMAIL_1] [EMAIL_2]",
+        ),
+        ("Ac\ufffcme Corp pays", "Ac me Corp pays"),  # as it shows
+        ("Acme\u2028Corp pays", "[COMPANY_1] pays"),
+        ("Acme\u2800Corp pays", "[COMPANY_1] pays"),
+        ("plain\u2800text", "plain text"),
+    ],
+)
+def test_a_character_that_shows_nothing_does_not_carry_a_secret_past(
+    document: str, shown: str
+) -> None:
+    assert in_review_with_the_real_engine(document, "Acme Corp") == shown
+
+
+# A browser sends every line break as two characters, also a lone carriage return.
+@pytest.mark.parametrize("breaks", [b"", b"\r" * 102_000, b"\n" * 102_000])
+def test_a_document_that_grows_too_long_to_approve_fails(breaks: bytes) -> None:
     terms = (CompanyTerm(value="!", kind=ValueKind.COMPANY),)
     app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
     broker = FakeBroker()
     body = broker.ingest_request().model_copy(
-        update={"document": b"!" * MAX_DOCUMENT_BYTES, "company_terms": terms}
+        update={
+            "document": b"!" * (MAX_DOCUMENT_BYTES - len(breaks)) + breaks,
+            "company_terms": terms,
+        }
     )
     with open_client(app) as client:
         assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success
