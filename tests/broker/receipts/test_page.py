@@ -180,8 +180,8 @@ def test_the_stylesheet_is_served_without_a_login(client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("session_status", "headline", "release"),
     [
-        (SessionStatus.PREPARING, "Being prepared", "Nothing had been released to the AI."),
-        (SessionStatus.IN_REVIEW, "Waiting for review", "Nothing had been released to the AI."),
+        (SessionStatus.PREPARING, "Being prepared", "No release was recorded."),
+        (SessionStatus.IN_REVIEW, "Waiting for review", "No release was recorded."),
         (SessionStatus.APPROVED, "Approved", "The AI tool was allowed to read the approved text."),
         (SessionStatus.ANSWERED, "Answered", "The AI tool was allowed to read the approved text."),
         (SessionStatus.CLOSED, "Finished", "The AI tool was allowed to read the approved text."),
@@ -201,7 +201,11 @@ def test_every_status_is_put_in_plain_words(
 
     assert f"Blackglass receipt {headline} " in page.text
     assert release in page.text
-    said = [text for text in ("released to the AI", "allowed to read") if text in page.text]
+    said = [
+        text
+        for text in ("released to the AI", "No release", "allowed to read")
+        if text in page.text
+    ]
     assert len(said) == 1
     unfinished = session_status in {
         SessionStatus.PREPARING,
@@ -209,7 +213,7 @@ def test_every_status_is_put_in_plain_words(
         SessionStatus.APPROVED,
         SessionStatus.ANSWERED,
     }
-    assert ("saved before the session ended" in page.text) == unfinished
+    assert ("from before the session ended" in page.text) == unfinished
 
 
 def test_a_session_that_expired_after_approval_did_release_text(
@@ -274,6 +278,16 @@ def test_the_approval_time_is_shown_in_utc(client: TestClient, store: SqliteRece
     text = read(client, store, make_receipt(approved_at=approved_at)).text
 
     assert "Approved 31 December 2026 at 21:37 UTC" in text
+
+
+def test_an_impossible_approval_time_does_not_break_the_page(
+    client: TestClient, store: SqliteReceiptStore
+) -> None:
+    approved_at = datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=14)))
+
+    text = read(client, store, make_receipt(approved_at=approved_at)).text
+
+    assert "Time not recorded" in text
 
 
 @pytest.mark.parametrize(

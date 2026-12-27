@@ -14,7 +14,7 @@
 <h1>{{ headline }}</h1>
 <p>{{ detail }}</p>
 {% if not final %}
-<p>This receipt was saved before the session ended.</p>
+<p>This receipt is from before the session ended. It does not show anything that happened later.</p>
 {% endif %}
 </header>
 
@@ -26,8 +26,8 @@ The employee approved the exact text first.
 <strong>Nothing was released to the AI.</strong>
 The text was never approved.
 {% else %}
-<strong>Nothing had been released to the AI.</strong>
-The text had not been approved.
+<strong>No release was recorded.</strong>
+The text had not been approved when this was recorded. A later approval would not show here.
 {% endif %}
 </p>
 

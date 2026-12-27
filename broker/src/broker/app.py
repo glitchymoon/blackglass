@@ -40,6 +40,9 @@ def create_base_app(lifespan: Lifespan | None = None) -> FastAPI:
     app = FastAPI(
         title="Blackglass broker API",
         lifespan=lifespan,
+        # Their pages load scripts from a public site, beside the login cookie.
+        docs_url=None,
+        redoc_url=None,
         # Lifespan scope: settings load once at startup, so bad configuration fails there.
         dependencies=[Depends(get_settings, scope="lifespan")],
         # FastAPI's error logs carry exception messages, and exporters send them elsewhere.
