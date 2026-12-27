@@ -1,6 +1,7 @@
 """Every status change, every refused one, and changes that race with slow work."""
 
 import gc
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -11,7 +12,7 @@ from tests.fakes import samples
 from tests.vault.session.conftest import Vault
 from tests.vault.session.standins import BROKER, CLUE, HIDDEN, Pause
 
-from contracts import Receipt, ReleaseResponse, SessionStatus
+from contracts import MAX_DOCUMENT_BYTES, Receipt, ReleaseResponse, SessionStatus
 
 S = SessionStatus
 APPROVED_TEXT = samples.read("approved.txt")
@@ -414,3 +415,27 @@ def test_expiry_stops_a_clue_check_that_is_still_running(vault: Vault) -> None:
 
     assert vault.clue_finder.stopped.wait(5)
     assert not held_markers(vault.app)
+
+
+@pytest.mark.parametrize("action", ["approve", "reject", "finish"])
+def test_a_click_after_expiry_shows_the_final_page(vault: Vault, action: str) -> None:
+    employee = vault.reach(SessionStatus.IN_REVIEW)
+    vault.clock.now += timedelta(minutes=30)
+
+    status, page = employee.post(action, text="late")
+
+    assert status == 409
+    assert json.loads(page) == {"page": "final", "status": "expired"}
+
+
+def test_a_document_of_the_maximum_size_can_be_approved_as_the_page_sends_it(vault: Vault) -> None:
+    employee = vault.reach(SessionStatus.IN_REVIEW)
+    # Masking can make a text this much longer, and URL encoding would not fit the limit.
+    text = "[COMPANY_1]\r\n" * (MAX_DOCUMENT_BYTES // 2)
+
+    response = vault.client.post(
+        "/review/approve", files={"csrf": (None, employee.csrf), "text": (None, text)}
+    )
+
+    assert response.status_code == 303
+    assert vault.release().text == text.replace("\r\n", "\n")

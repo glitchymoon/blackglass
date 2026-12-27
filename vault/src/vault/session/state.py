@@ -14,7 +14,14 @@ from typing import ClassVar, Final
 
 from fastapi import HTTPException, status
 
-from contracts import CompanyTerm, IngestRequest, Receipt, ReleaseResponse, SessionStatus
+from contracts import (
+    MAX_DOCUMENT_BYTES,
+    CompanyTerm,
+    IngestRequest,
+    Receipt,
+    ReleaseResponse,
+    SessionStatus,
+)
 from vault.interfaces import (
     ClueFinder,
     ClueReport,
@@ -27,8 +34,13 @@ from vault.interfaces import (
     TicketVerifier,
     TicketVerifierFactory,
 )
+from vault.session.readable import readable
 
 LIFETIME: Final = timedelta(minutes=30)
+# Bodies are read before any token or cookie is checked. Masking and form encoding can each make a
+# document several times longer, so an approval may be longer than a document.
+MAX_BODY_BYTES: Final = 10 * MAX_DOCUMENT_BYTES
+_FORM_BYTES: Final = 10_000  # for the CSRF token and the form's own lines
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +165,13 @@ class Session:
             clues_flagged=0,
             approvals_blocked=0,
         )
-        document = Preparing(original, request.task, request.company_terms)
+        # Cleaned like the document, or a term could no longer be found in it.
+        terms = tuple(
+            term.model_copy(update={"value": value})
+            for term in request.company_terms
+            if (value := readable(term.value).strip())
+        )
+        document = Preparing(original, readable(request.task), terms)
         self._state = document
         self._preparation = asyncio.create_task(self._prepare(document))
 
@@ -189,7 +207,7 @@ class Session:
     async def submit_answer(self, answer: str) -> None:
         approved = self.require(Approved)
         restored = await run_slow(
-            self._engine.restore, answer, approved.review.masked, approved.text
+            self._engine.restore, readable(answer), approved.review.masked, approved.text
         )
         self.require_unchanged(approved)
         self._state = Answered(approved, restored)
@@ -205,9 +223,17 @@ class Session:
         self._update_receipt(drill_blocked=result.blocked)
         return result
 
+    def _mask(self, document: Preparing) -> MaskedDocument:
+        masked = self._engine.mask(readable(document.original), document.terms)
+        # The approval form sends the text back with CRLF line endings, also for a lone CR.
+        added = sum(masked.text.count(c) for c in "\r\n") - 2 * masked.text.count("\r\n")
+        if len(masked.text.encode()) + added > MAX_BODY_BYTES - _FORM_BYTES:
+            raise ValueError("the masked text would not fit in an approval")
+        return masked
+
     async def _prepare(self, document: Preparing) -> None:
         try:
-            masked = await asyncio.to_thread(self._engine.mask, document.original, document.terms)
+            masked = await asyncio.to_thread(self._mask, document)
             if self.state is not document:
                 return
             clues = await self._clue_finder.find_clues(masked.text)

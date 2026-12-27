@@ -1,0 +1,396 @@
+/* The page policy blocks images and web fonts, so this is system fonts, borders and space. */
+
+:root {
+  color-scheme: light dark;
+  --ground: #f4f5f6;
+  --surface: #ffffff;
+  --ink: #14171a;
+  --soft: #4a535c;
+  --line: #cfd4d9;
+  --edge: #6f7882;
+  --accent: #14171a;
+  --on-accent: #ffffff;
+  --focus: #1457d9;
+  --hidden-fill: #dce7fb;
+  --hidden-line: #2a56b0;
+  --clue-fill: #fdeeb8;
+  --clue-line: #8a5a00;
+  --leak-fill: #fbdcd8;
+  --leak-line: #b3261e;
+  --good: #17663a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101214;
+    --surface: #181b1f;
+    --ink: #eceef0;
+    --soft: #adb5be;
+    --line: #333940;
+    --edge: #7d8791;
+    --accent: #eceef0;
+    --on-accent: #101214;
+    --focus: #7fb0ff;
+    --hidden-fill: #1f3357;
+    --hidden-line: #8fb4ff;
+    --clue-fill: #46360a;
+    --clue-line: #f0c254;
+    --leak-fill: #52201d;
+    --leak-line: #ff9b92;
+    --good: #6fd39a;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.875rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem clamp(1rem, 3vw, 2.5rem);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+}
+
+.brand::before {
+  content: "";
+  width: 0.85rem;
+  height: 0.85rem;
+  background: var(--accent);
+}
+
+.bar-note,
+.note,
+.why {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+.page {
+  max-width: 118rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
+}
+
+.message {
+  max-width: 44rem;
+  padding-top: 5rem;
+}
+
+.message > * + * {
+  margin-top: 1rem;
+}
+
+.lead {
+  margin-top: 0.35rem;
+  color: var(--soft);
+}
+
+.task {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+
+.task dt {
+  font-weight: 700;
+}
+
+.task dd {
+  white-space: pre-wrap;
+}
+
+.alert {
+  margin-top: 1.25rem;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--leak-line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.alert h2 {
+  color: var(--leak-line);
+  font-size: 1.25rem;
+}
+
+.alert > * + * {
+  margin-top: 0.6rem;
+}
+
+.columns {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+/* Rows are shared, so the text panes start level even when one heading area is taller. */
+.column {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0.4rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.column > .pane {
+  grid-row: 3;
+}
+
+.column > h2 {
+  align-self: center;
+}
+
+/* Tall enough for the notice, so that showing it does not push the text down. */
+.column-title {
+  min-height: 1.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.doc {
+  font: inherit;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+.pane {
+  width: 100%;
+  height: clamp(16rem, 52vh, 42rem);
+  overflow: auto;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+textarea.pane {
+  border: 2px solid var(--edge);
+  resize: vertical;
+}
+
+.finished .pane {
+  border: 2px solid var(--accent);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.9375rem;
+}
+
+/* Keeps the buttons in reach when a warning takes part of the screen. */
+.alert ~ .columns .pane {
+  height: clamp(16rem, 42vh, 42rem);
+}
+
+/* Side by side, so a long list of warnings stays short. */
+.alert .found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2.5rem;
+}
+
+.alert .found li {
+  padding: 0;
+  border: 0;
+}
+
+.column:has(.stale:not([hidden])) .pane {
+  border-style: dashed;
+}
+
+.stale {
+  padding: 0.1rem 0.6rem;
+  border: 2px dashed var(--clue-line);
+  border-radius: 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* No padding: it would move line breaks away from those in the text box. */
+mark {
+  border-radius: 2px;
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Each kind differs in shape as well as colour. */
+mark.hidden {
+  background: var(--hidden-fill);
+  box-shadow: 0 0 0 1px var(--hidden-line);
+}
+
+mark.clue {
+  background: var(--clue-fill);
+  text-decoration: underline dashed var(--clue-line) 2px;
+  text-underline-offset: 4px;
+}
+
+mark.leak,
+mark.warning {
+  background: var(--leak-fill);
+  text-decoration: underline wavy var(--leak-line) 2px;
+  text-underline-offset: 4px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.button {
+  padding: 0.65rem 1.25rem;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--ink);
+}
+
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.details {
+  display: grid;
+  gap: 2rem;
+  align-items: start;
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.details section > * + *,
+.drill > * + * {
+  margin-top: 0.6rem;
+}
+
+.values li,
+.found li {
+  padding: 0.45rem 0;
+}
+
+.values li + li,
+.found li + li {
+  border-top: 1px solid var(--line);
+}
+
+.value {
+  margin-left: 0.6rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.why {
+  display: block;
+}
+
+q {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.result {
+  font-weight: 700;
+}
+
+.result[data-state="blocked"] {
+  color: var(--good);
+}
+
+.result[data-state="open"] {
+  color: var(--leak-line);
+}
+
+@media (min-width: 60rem) {
+  .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .details {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

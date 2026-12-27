@@ -1,0 +1,9 @@
+<section class="drill" aria-labelledby="drill-title">
+  <h2 id="drill-title">Isolation test</h2>
+  <p>This vault tries to connect out to the internet. No document text is sent.</p>
+  <form id="drill" method="post" action="/review/drill">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="button" disabled>Test isolation</button>
+  </form>
+  <p id="drill-result" class="result" role="status"></p>
+</section>
