@@ -218,8 +218,15 @@ def test_the_receipts_are_closed_when_fly_is_down_at_startup(
         pass
 
     [store] = opened
-    with pytest.raises(RuntimeError, match="after shutdown"):
+    with pytest.raises(RuntimeError, match="not open"):
         asyncio.run(store.get(uuid4()))
+
+    # The same app can be started again once Fly is back.
+    world.fly.list_down = False
+    with TestClient(world.app) as client:
+        assert client.get("/health").is_success
+        assert client.portal is not None
+        assert client.portal.call(store.get, uuid4()) is None
 
 
 @pytest.mark.usefixtures("settings")
