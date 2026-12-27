@@ -183,7 +183,8 @@ def _assignments(text: str) -> Iterator[Match]:
             if next_label is not None and next_label["strong"] is not None:
                 continue
 
-        glued = arrow and (padding is None or not label["arrow"][0].isspace())
+        spaced = arrow and label["arrow"][0].isspace()
+        glued = arrow and not (spaced and (padding is not None or label["api"]))
         if glued and not _PASSWORD_LABEL.match(label[0]):
             continue
 
