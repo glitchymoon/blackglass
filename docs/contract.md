@@ -162,12 +162,27 @@ All of these stay inside the vault. Only the counts in the receipt leave it.
 
 - The same value always gets the same placeholder. Each kind counts from 1 in reading order,
   skipping any placeholder already written in the document, which stays ordinary text.
-- Secrets become `[SECRET_N]` and are never restored. Where matches overlap, a secret wins over
-  anything else; otherwise the longer match wins.
+- Secrets become `[SECRET_N]` and are never restored. Where a match overlaps a secret, the secret
+  keeps its own placeholder and the rest of the match gets another. Other overlapping matches are
+  hidden together, as the kind of the longest one.
 - Company terms and hidden values other than secrets ignore upper and lower case, treat any run of
-  whitespace as one space, and do not match inside a longer word. This holds for masking and for
-  the leak check.
-- A hidden secret counts as a leak wherever it appears, even inside a longer word.
+  whitespace as one space, and do not match inside a longer word. This holds for
+  masking and for the leak check.
+- Masking and the leak check skip Markdown marks and invisible characters inside names, amounts,
+  addresses and phone numbers, so `Acme **Corp**` is found. An underscore in a name counts as
+  a space. HTML tags and links are not skipped.
+- They also read full-width, bold, circled and small capital letters, and the common Cyrillic and
+  Greek look-alikes, as the plain ones. Other look-alikes are not known.
+- A number takes the currency right before it, or else the one right after it. If a year, or a
+  number in another table cell, took the one after it, the next number is hidden too, because it
+  can be the amount just as well.
+- `password -> value` counts as a secret only if the value holds a digit or a symbol, because
+  arrows are common in code. After `passphrase` any value counts.
+- Currency codes that often mean something else, such as `PHP`, count only beside a number that
+  looks like money.
+- A hidden secret counts as a leak wherever it appears, even inside a longer word. One of three
+  characters or fewer counts only as a whole word.
+- A restored answer stops growing at 10 million characters. Later placeholders stay as written.
 - The secret rules skip placeholders, so `password: [SECRET_1]` is not a leak.
 - Only placeholders the AI was shown in the approved text are restored.
 
