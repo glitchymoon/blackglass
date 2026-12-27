@@ -153,12 +153,56 @@ def test_the_document_and_the_answer_are_cleaned_too(vault: Vault) -> None:
     assert answer["text"] == "done"
 
 
-def test_a_document_that_grows_too_long_to_approve_fails() -> None:
+def in_review_with_the_real_engine(document: str, *terms: str) -> str:
+    """What the employee is shown for this document."""
+    app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
+    broker = FakeBroker()
+    body = broker.ingest_request().model_copy(
+        update={
+            "document": document.encode(),
+            "company_terms": tuple(CompanyTerm(value=t, kind=ValueKind.COMPANY) for t in terms),
+        }
+    )
+    with open_client(app) as client:
+        assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success
+        employee = Employee(client, broker)
+        deadline = time.monotonic() + 5
+        while (page := employee.page())["page"] != "review":
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        return str(page["text"])
+
+
+@pytest.mark.parametrize(
+    ("document", "shown"),
+    [
+        ("password: alpha\u2800beta", "password: [SECRET_1]"),
+        ("password: alpha\u2800\u2800be\u200bta now", "password: [SECRET_1] now"),
+        (
+            "password: a\u2800b\napi_key = a\u2800b\u2800c",
+            "password: [SECRET_1]\napi_key = [SECRET_2]",
+        ),
+        ("Acme\u2800Corp pays", "[COMPANY_1] pays"),
+        ("plain\u2800text", "plain text"),
+    ],
+)
+def test_a_blank_character_hides_neither_a_name_nor_half_a_password(
+    document: str, shown: str
+) -> None:
+    assert in_review_with_the_real_engine(document, "Acme Corp") == shown
+
+
+# A browser sends every line break as two characters, also a lone carriage return.
+@pytest.mark.parametrize("breaks", [b"", b"\r" * 102_000, b"\n" * 102_000])
+def test_a_document_that_grows_too_long_to_approve_fails(breaks: bytes) -> None:
     terms = (CompanyTerm(value="!", kind=ValueKind.COMPANY),)
     app = create_vault_app(clock=Clock(), engine=MaskingEngine(), clue_finder=NoClues())
     broker = FakeBroker()
     body = broker.ingest_request().model_copy(
-        update={"document": b"!" * MAX_DOCUMENT_BYTES, "company_terms": terms}
+        update={
+            "document": b"!" * (MAX_DOCUMENT_BYTES - len(breaks)) + breaks,
+            "company_terms": terms,
+        }
     )
     with open_client(app) as client:
         assert client.post("/ingest", json=body.model_dump(mode="json"), headers=BROKER).is_success

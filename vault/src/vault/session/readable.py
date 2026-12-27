@@ -17,7 +17,13 @@ _UNSEEN: Final = re.compile(
     "]"
 )
 _PAGE_BREAKS: Final = re.compile("[\x0b\x0c\x85]")
-_BLANK_BRAILLE: Final = "\u2800"
+# Shows as a space, but the engine reads it as a character that a password may hold.
+BLANK: Final = "\u2800"
+
+
+def without_unseen(text: str) -> str:
+    """Remove what a reader cannot see, but leave blank characters as they are."""
+    return _UNSEEN.sub("", _PAGE_BREAKS.sub("\n", text))
 
 
 def readable(text: str) -> str:
@@ -25,4 +31,4 @@ def readable(text: str) -> str:
 
     Cleaning a clean text changes nothing.
     """
-    return _UNSEEN.sub("", _PAGE_BREAKS.sub("\n", text)).replace(_BLANK_BRAILLE, " ")
+    return without_unseen(text).replace(BLANK, " ")
