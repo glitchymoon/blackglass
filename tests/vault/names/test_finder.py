@@ -10,6 +10,7 @@ from vault.engine import MaskingEngine
 from vault.interfaces import Reason
 from vault.names import LocalNameFinder, NameSettings
 from vault.names.model import Found
+from vault.names.rules import names
 
 PERSON, COMPANY = ValueKind.PERSON, ValueKind.COMPANY
 
@@ -45,6 +46,15 @@ def found_in(text: str) -> set[str]:
         ("Mr Xi", {"Xi"}),
         ("Ms Raman's contract", {"Raman"}),
         ("Dear Mr Case.", {"Case"}),
+        ("MS RAMAN'S CONTRACT", {"RAMAN"}),
+        ("Ms Raman\u02bcs contract", {"Raman"}),
+        ("Mr Judge agreed.", {"Judge"}),
+        ("Prof Case agreed.", {"Case"}),
+        ("Mr Ivo Raman Tenant", {"Ivo Raman Tenant", "Ivo", "Raman"}),
+        ("we use MS Office and MS Teams", set[str]()),
+        ("due to McDonald's Ltd today", {"McDonald's Ltd", "McDonald's"}),
+        ("PAYEE: Nature's Kitchen", {"Nature's Kitchen", "Nature's"}),
+        ("Acme Ltd's offer", {"Acme Ltd", "Acme"}),
         ("Ask Dr Manager", {"Manager"}),
         ("Mrs Cloe\u0301 Dube\u0301", {"Clo\u00e9 Dub\u00e9", "Clo\u00e9", "Dub\u00e9"}),
         ("Mr M\u0304ari X\u0301u", {"M\u0304ari X\u0301u", "M\u0304ari", "X\u0301u"}),
@@ -206,6 +216,19 @@ def test_an_accent_written_as_its_own_character_hides_the_name() -> None:
     text = "Mrs Rene\u0301e Dube\u0301 signed. Dube\u0301 pays."
     names = LocalNameFinder(NameSettings()).find_names(text).names
     assert MaskingEngine().mask(text, (), names).text == "Mrs [PERSON_1] signed. [PERSON_2] pays."
+
+
+@pytest.mark.parametrize(
+    ("company", "forms"),
+    [
+        ("360 Capital Ltd", {"360 Capital Ltd", "360 Capital", "360"}),
+        ("2024 Holdings Ltd", {"2024 Holdings Ltd", "2024 Holdings"}),
+        ("3 Partners LLP", {"3 Partners LLP", "3 Partners"}),
+        ("Board 2", set[str]()),
+    ],
+)
+def test_a_number_alone_is_a_short_form_only_if_it_tells(company: str, forms: set[str]) -> None:
+    assert {name.value for name in names(company, COMPANY)} == forms
 
 
 def test_a_name_that_is_also_a_role_leaves_the_role_readable() -> None:

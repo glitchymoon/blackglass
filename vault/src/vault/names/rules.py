@@ -17,13 +17,12 @@ from vault.names.words import (
 
 # Some letters have no form with their accent in one piece, so it follows them.
 _LETTERS: Final = r"[^\W\d_][^\W\d_\u0300-\u036f]*(?:[\u0300-\u036f]+[^\W\d_]*)*"
-_WORD: Final = re.compile(
-    # "Raman's" is the name "Raman".
-    rf"{_LETTERS}(?:(?!['\u2019]s\b)['\u2018\u2019\u02bc-]{_LETTERS})*"
-)
+_WORD: Final = re.compile(rf"{_LETTERS}(?:['\u2018\u2019\u02bc-]{_LETTERS})*")
+_POSSESSIVE: Final = re.compile(r"['\u2018\u2019\u02bc][sS]\Z")
+_YEAR: Final = re.compile(r"(?:19|20)\d\d")
 _COMPANY_WORD: Final = re.compile(rf"{_WORD.pattern}|\d+")
-# After one of these, even "Case" or "Case Manager" is somebody's name.
-_PERSONAL_TITLES: Final = frozenset({"mr", "mrs", "ms", "miss", "dr"})
+# After one of these, even "Case" or "Judge" is somebody's name.
+_PERSONAL_TITLES: Final = frozenset({"mr", "mrs", "ms", "miss", "dr", "prof", "professor"})
 # What may stand between two words of one name.
 _JOINT: Final = re.compile(r"\.?[ \t]{1,3}|[ \t]?&[ \t]?|\.")
 # "Name: Ada Lovelace" and "Dear Ada". The label must start its line or table cell.
@@ -53,14 +52,19 @@ class _Word(NamedTuple):
     start: int
     end: int
     key: str
+    """In lower case, and "raman" for "Raman's"."""
     capital: bool
+    bare_end: int
+    """Where the word ends without its "'s"."""
 
 
 def _words(text: str, pattern: re.Pattern[str] = _WORD) -> list[_Word]:
-    return [
-        _Word(m.start(), m.end(), m[0].casefold(), m[0][0].isupper() or m[0].isdecimal())
-        for m in pattern.finditer(text)
-    ]
+    words: list[_Word] = []
+    for match in pattern.finditer(text):
+        bare = _POSSESSIVE.sub("", match[0])
+        capital = bare[0].isupper() or bare.isdecimal()
+        words.append(_Word(*match.span(), bare.casefold(), capital, match.start() + len(bare)))
+    return words
 
 
 def find_by_rules(text: str) -> Iterator[Found]:
@@ -99,10 +103,12 @@ def _person(words: Sequence[_Word], joined: Sequence[bool], first: int) -> Itera
         if not word.capital and word.key not in PARTICLES:
             break
         end += 1
+        if word.bare_end < word.end:
+            break  # what follows "Raman's" is not her name
     while end > first and not words[end - 1].capital:
         end -= 1
     if end > first:
-        yield Found(words[first].start, words[end - 1].end, ValueKind.PERSON)
+        yield Found(words[first].start, words[end - 1].bare_end, ValueKind.PERSON)
 
 
 def _company(words: Sequence[_Word], joined: Sequence[bool], last: int) -> Iterator[Found]:
@@ -114,7 +120,7 @@ def _company(words: Sequence[_Word], joined: Sequence[bool], last: int) -> Itera
     while first < last and words[first].key in GENERIC:
         first += 1
     if first < last:
-        yield Found(words[first].start, words[last].end, ValueKind.COMPANY)
+        yield Found(words[first].start, words[last].bare_end, ValueKind.COMPANY)
 
 
 def names(value: str, kind: ValueKind) -> Iterator[Name]:
@@ -123,35 +129,47 @@ def names(value: str, kind: ValueKind) -> Iterator[Name]:
         yield from _company_names(value)
         return
     words = _words(value)
-    roles = GENERIC
-    if words and words[0].key in _PERSONAL_TITLES:
-        roles = frozenset[str]()
+    titled = _titled(value, words)
     # One find can hold two people, as in "Mr and Mrs Ito" or "Faith and Will".
     people: list[list[_Word]] = [[]]
     for word in words:
         if word.key in ("and", "or"):
             people.append([])
-        elif people[-1] or word.key not in TITLES:
+        elif people[-1] or word is titled or word.key not in TITLES:
             people[-1].append(word)
     for person in people:
-        if all(word.key in roles | TITLES for word in person):
+        telling = [word for word in person if word is titled or word.key not in GENERIC | TITLES]
+        if not telling:
             continue
-        yield Name(value[person[0].start : person[-1].end], kind)
-        for word in person:
+        yield Name(value[person[0].start : person[-1].bare_end], kind)
+        for word in telling:
             # In lower case, as in "old wu", there is no telling which word is the name.
-            if (
-                word.capital
-                and word.end - word.start > 1
-                and word.key not in roles | TITLES | PARTICLES
-            ):
-                yield Name(value[word.start : word.end], kind)
+            if word.capital and word.bare_end - word.start > 1 and word.key not in PARTICLES:
+                yield Name(value[word.start : word.bare_end], kind)
+
+
+def _titled(value: str, words: Sequence[_Word]) -> _Word | None:
+    """The word right after "Mr" and the like, which is a name even if it is also a role."""
+    if len(words) < 2 or words[0].key not in _PERSONAL_TITLES or words[1].key in ("and", "or"):
+        return None
+    title, word = words[0], words[1]
+    if value[title.start : title.end] == "MS" and not value[word.start : word.end].isupper():
+        return None  # "MS Office"
+    if word.key in TITLES and len(words) > 2:
+        return None  # "Prof Dr Ito"
+    return word
 
 
 def _company_names(value: str) -> Iterator[Name]:
     words = _words(value, _COMPANY_WORD)
     telling = [word for word in words if word.key not in GENERIC]
+    if all(word.key.isdecimal() for word in telling):
+        return  # "Board 2"
     if not telling or (len(telling) == 1 and telling[0].key in LEGAL_ENDINGS | TRADE_ENDINGS):
         return  # "the Customer", or "the Group"
+    last_word = words[-1]
+    if last_word.key in LEGAL_ENDINGS | TRADE_ENDINGS:
+        value = value[: last_word.bare_end]
     yield Name(value.strip(), ValueKind.COMPANY)
     first, last = 0, len(words)
     if words[0].key == "the":
@@ -160,10 +178,11 @@ def _company_names(value: str) -> Iterator[Name]:
         while last - first > 1 and words[last - 1].key in endings | {"and"}:
             last -= 1
         kept = words[first:last]
-        if value[kept[0].start : kept[-1].end].isdecimal() and kept[0].end - kept[0].start < 3:
-            continue  # "3" for "3 Partners" would hide every 3
+        short = value[kept[0].start : kept[-1].end]
+        if short.isdecimal() and (len(short) < 3 or _YEAR.fullmatch(short)):
+            continue  # it would hide every 3, or every 2024
         if any(
             word.capital and word.key not in GENERIC | PARTICLES | LEGAL_ENDINGS | TRADE_ENDINGS
             for word in kept
         ):
-            yield Name(value[kept[0].start : kept[-1].end], ValueKind.COMPANY)
+            yield Name(short, ValueKind.COMPANY)
