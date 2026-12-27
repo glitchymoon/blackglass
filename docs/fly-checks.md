@@ -7,7 +7,7 @@ What the design needs from Fly.io Sprites, according to the docs read on 2026-12
 
 | Check | Result |
 | --- | --- |
-| `sealed` | **The seal holds**: no request and no DNS query got out of a copy, and it was refused when it tried to remove its rules. The check still says FAIL, because a bare TCP connection to `1.1.1.1:443` opens: Fly's own proxy accepts it. Until change 4 below is made, the isolation drill says "not blocked" |
+| `sealed` | PASS: no request and no DNS query got out of a copy, and it was refused when it tried to remove its rules. A bare TCP connection to `1.1.1.1:443` opens, but Fly's own proxy accepts it and drops what is sent. The first run called that a FAIL, before change 4 below |
 | `reachable` | PASS |
 | `separate` | PASS. A grant works despite the deny-all rule, so none may ever have a vault as its source |
 | `lifecycle` | PASS: create 1.4 s, give token 3.0 s (before the first start), start 1.9 s, destroy 6.9 s. The narrow token did every step. UNKNOWN: whether it is refused everything else |
@@ -146,10 +146,10 @@ Most serious first.
    warm-stopped, which ends its process and loses the document and map. A suspended one may have
    its memory, document included, saved to Fly's storage. Set `"idle_timeout_ms": 2400000` (40 minutes)
    on the template; copies inherit it.
-4. **The isolation drill reports "not blocked" on a sealed vault** (confirmed). Ports 443 and 80
-   pass through a Fly proxy that applies the rules, so the TCP connection to `1.1.1.1:443` opens
-   even though nothing gets through. The drill in `vault/src/vault/drill/` counts any opened
-   connection as not blocked. The drill and `docs/contract.md` have to require an answer instead.
+4. **An open connection does not mean a way out** (done). Ports 443 and 80 pass through a Fly proxy
+   that applies the rules, so the TCP connection to `1.1.1.1:443` opens even though nothing gets
+   through: the proxy closes it as soon as a TLS handshake starts. The drill in
+   `vault/src/vault/drill/` and `docs/contract.md` now ask for an answer from the server instead.
 5. **The Free plan is too small for more than one session.** It allows 3 Sprites in all: broker,
    template and one vault. A broker that never sleeps is billed all month, and at $0.021875 per
    GB-hour it passes the $5 allowance if its VM uses more than about 0.3 GB. Passing $5 moves the

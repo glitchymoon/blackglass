@@ -76,7 +76,7 @@ if (drill) {
       });
       const blocked = response.ok ? (await response.json()).blocked : undefined;
       if (blocked === true) {
-        show("blocked", "Blocked. Both attempts to connect out failed.");
+        show("blocked", "Blocked. Both attempts to reach the internet failed.");
       } else if (blocked === false) {
         show("open", "Not blocked: this vault can reach the internet");
       } else {

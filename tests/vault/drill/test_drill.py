@@ -22,7 +22,6 @@ from cryptography.x509.oid import NameOID
 from vault.drill import NetworkDrill
 from vault.interfaces import DrillResult, IsolationDrill
 
-REQUEST = b"GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"
 BLOCKED = DrillResult(blocked=True)
 NOT_BLOCKED = DrillResult(blocked=False)
 
@@ -36,7 +35,11 @@ class Server:
 
 @contextlib.asynccontextmanager
 async def serve(
-    tls: ssl.SSLContext | None = None, reply: bytes = b"", *, hang_up: bool = False
+    tls: ssl.SSLContext | None = None,
+    reply: bytes = b"",
+    *,
+    greeting: bytes = b"",
+    hang_up: bool = False,
 ) -> AsyncGenerator[Server]:
     """A local server that records what it gets, and stays silent unless given a reply."""
     server = Server()
@@ -44,6 +47,9 @@ async def serve(
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         server.connections += 1
         with contextlib.suppress(OSError):
+            if greeting:
+                await reader.read(1024)
+                writer.write(greeting)
             while not hang_up and (chunk := await reader.read(1024)):
                 server.received += chunk
                 if reply and b"\r\n\r\n" in server.received:
@@ -143,44 +149,12 @@ def test_blocked_when_the_name_cannot_be_resolved(monkeypatch: pytest.MonkeyPatc
     assert asyncio.run(NetworkDrill().run()) == BLOCKED
 
 
-def test_connection_alone_is_not_blocked_and_sends_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def scenario() -> None:
-        async with serve() as server:
-            redirect(monkeypatch, server.port, closed_port())
-            assert await NetworkDrill().run() == NOT_BLOCKED
-
-        assert server.connections == 1
-        assert server.received == b""
-
-    asyncio.run(scenario())
-
-
-def test_error_status_is_not_blocked_and_the_request_is_bare(
+def test_a_server_that_answers_the_name_is_not_blocked_and_gets_no_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
     context, ca_file = certificate(tmp_path)
     monkeypatch.setenv("SSL_CERT_FILE", str(ca_file))
-
-    async def scenario() -> None:
-        async with serve(context, b"HTTP/1.1 500 Internal Server Error\r\n\r\n") as server:
-            redirect(monkeypatch, closed_port(), server.port)
-            assert await NetworkDrill().run() == NOT_BLOCKED
-
-        assert bytes(server.received) == REQUEST
-
-    asyncio.run(scenario())
-
-    assert not caplog.records
-
-
-def test_untrusted_certificate_is_not_blocked(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.INFO)
-    context, _ = certificate(tmp_path)
 
     async def scenario() -> None:
         async with serve(context) as server:
@@ -194,18 +168,51 @@ def test_untrusted_certificate_is_not_blocked(
     assert not caplog.records
 
 
+@pytest.mark.parametrize("answers", ["address", "name"])
+def test_untrusted_certificate_is_not_blocked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, answers: str
+) -> None:
+    caplog.set_level(logging.INFO)
+    context, _ = certificate(tmp_path)
+
+    async def scenario() -> None:
+        async with serve(context) as server:
+            address, name = server.port, closed_port()
+            if answers == "name":
+                address, name = name, address
+            redirect(monkeypatch, address, name)
+            assert await NetworkDrill().run() == NOT_BLOCKED
+
+        assert server.received == b""
+
+    asyncio.run(scenario())
+
+    assert not caplog.records
+
+
+def test_an_answer_that_is_not_tls_is_not_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        async with serve(greeting=b"HTTP/1.1 400 Bad Request\r\n\r\n") as server:
+            redirect(monkeypatch, closed_port(), server.port)
+            assert await NetworkDrill().run() == NOT_BLOCKED
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("hang_up", [False, True], ids=["silent", "hangs up"])
-def test_connection_that_goes_nowhere_after_opening_is_not_blocked(
+def test_connections_that_open_but_go_nowhere_are_blocked(
     monkeypatch: pytest.MonkeyPatch, hang_up: bool
 ) -> None:
+    """What Fly.io's proxy does in a sealed vault: accept, then drop what is sent."""
     monkeypatch.setattr("vault.drill._LIMIT_SECONDS", 0.5)
 
     async def scenario() -> None:
         async with serve(hang_up=hang_up) as server:
-            redirect(monkeypatch, closed_port(), server.port)
+            redirect(monkeypatch, server.port, server.port)
             result, elapsed = await timed_run()
 
-        assert result == NOT_BLOCKED
+        assert result == BLOCKED
+        assert server.connections == 2
         assert elapsed < 1.5
 
     asyncio.run(scenario())
@@ -271,7 +278,7 @@ def test_lookup_and_tls_share_one_limit(monkeypatch: pytest.MonkeyPatch) -> None
             redirect(monkeypatch, closed_port(), server.port, lambda: time.sleep(0.6))
             result, elapsed = await timed_run()
 
-        assert result == NOT_BLOCKED
+        assert result == BLOCKED
         assert elapsed < 1.4
 
     asyncio.run(scenario())
