@@ -12,6 +12,7 @@ import pytest
 from tests.fakes import samples
 
 from broker.box import BoxSettings, BoxSource, BoxUnavailableError, source
+from broker.box.matching import best_match
 from broker.interfaces import DocumentSource, SourceDocument
 from contracts import MAX_DOCUMENT_BYTES
 
@@ -133,6 +134,13 @@ def test_no_clear_match_gives_none(files: dict[str, bytes]) -> None:
 
     assert fetch(box) is None
     assert not box.downloads
+
+
+def test_a_long_list_of_names_matches_nothing() -> None:
+    guesses = " ".join(f"name{number}" for number in range(20))
+
+    assert best_match(f"Acme contract {guesses}", ["Acme contract.txt"]) is None
+    assert best_match("The Acme contract, before Monday's meeting", ["Acme contract.txt"]) == 0
 
 
 @pytest.mark.parametrize("description", ["", "the latest document", "txt"])
