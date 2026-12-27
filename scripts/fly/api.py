@@ -215,6 +215,9 @@ class Sprites:
     def start(self, name: str) -> None:
         self.call("POST", f"/sprites/{name}/start", timeout=300, ends_with=STARTED)
 
+    def stop(self, name: str) -> None:
+        self.call("POST", f"/sprites/{name}/stop", timeout=300)
+
     def checkpoint(self, name: str, checkpoint: str) -> None:
         body = {"id": checkpoint}
         path = f"/sprites/{name}/checkpoint"
