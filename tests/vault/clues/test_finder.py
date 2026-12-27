@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import gc
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -244,6 +245,8 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
             b"HTTP/1.1 200 OK\r\nContent-Length:\x0b%d\r\n\r\n" % len(clues("Golden Kettle"))
             + clues("Golden Kettle")
         ),
+        sends(b"HTTP/1.1 200 OK\r\nX-Model:" + b" " * 199_000 + b"\x0b\r\n\r\n"),
+        sends(b"HTTP/1.1 200 OK\r\n" + b"X" * 199_000 + b"\r\n\r\n"),
         sends(b"NOTHTTP 200 OK\r\n\r\n" + clues("Golden Kettle")),
     ],
     ids=[
@@ -268,6 +271,8 @@ def test_a_document_cannot_open_a_chat_turn_of_its_own() -> None:
         "chunks",
         "chunks behind a bare newline",
         "control character in the length",
+        "a long run of spaces in a header",
+        "a long header without a value",
         "not HTTP",
     ],
 )
@@ -287,6 +292,24 @@ def test_a_reply_without_a_length_is_fine() -> None:
 
     assert quoted(PLAIN, report) == ["Golden Kettle"]
     assert report.used_model
+
+
+def test_spaces_and_tabs_around_a_header_value_are_fine() -> None:
+    content = clues("Golden Kettle")
+    reply = sends(
+        b"HTTP/1.1 200 OK\r\nX-Empty:\r\nContent-Length: \t%d \t\r\n\r\n" % len(content) + content
+    )
+
+    assert check(PLAIN, reply).used_model
+
+
+def test_no_quote_from_the_document_stays_behind_in_a_pattern() -> None:
+    check(PLAIN, answers("Golden Kettle"))
+
+    objects = cast("list[object]", gc.get_objects())
+    patterns = [text for x in objects if (text := repr(x)).startswith("re.compile(")]
+    assert patterns
+    assert not [pattern for pattern in patterns if "Kettle" in pattern]
 
 
 @pytest.mark.parametrize("content", ['{"clues": "Golden Kettle"}', "Golden Kettle"])

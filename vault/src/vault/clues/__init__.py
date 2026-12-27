@@ -111,23 +111,22 @@ class _Collapsed:
             self._starts.append(length)
             self._origins.append(done)
         self.text = "".join([*kept, original[done:]])
-        self._plain = without_markers(self.text)
+        self._plain = _spaced(self.text)
         self._bare = PLACEHOLDER_PATTERN.sub(lambda match: " " * len(match[0]), self.text)
 
     def locate(self, start: int, end: int, quotes: list[tuple[str, Reason]]) -> Iterator[Finding]:
         """Every place in this piece where a quote really occurs. Only white space may differ."""
         for quote, reason in quotes:
-            words = without_markers(quote).split()
-            if not words or len(quote) > _MAX_QUOTE_CHARS:
+            wanted = " ".join(without_markers(quote).split())
+            if not wanted or len(quote) > _MAX_QUOTE_CHARS:
                 continue
-            pattern = re.compile(r"\s".join(map(re.escape, words)))
-            for match in pattern.finditer(self._plain, start, end):
-                if self._whole_words(*match.span()) and re.search(
-                    r"\w", self._bare[match.start() : match.end()]
-                ):
-                    yield Finding(
-                        self._origin(match.start()), self._origin(match.end() - 1) + 1, reason
-                    )
+            # Not a regular expression: `re` would remember the quote after the session.
+            first = self._plain.find(wanted, start, end)
+            while first >= 0:
+                last = first + len(wanted)
+                if self._whole_words(first, last) and re.search(r"\w", self._bare[first:last]):
+                    yield Finding(self._origin(first), self._origin(last - 1) + 1, reason)
+                first = self._plain.find(wanted, last, end)
 
     def _whole_words(self, *edges: int) -> bool:
         """Whether no word is cut, so that a short quote does not mark the inside of longer ones."""
@@ -136,6 +135,11 @@ class _Collapsed:
     def _origin(self, position: int) -> int:
         stretch = bisect_right(self._starts, position) - 1
         return self._origins[stretch] + position - self._starts[stretch]
+
+
+def _spaced(text: str) -> str:
+    """The text as the model saw it, with every line break or tab as a space. Offsets stay."""
+    return re.sub(r"\s", " ", without_markers(text))
 
 
 def _add(findings: list[Finding], new: Finding) -> None:
