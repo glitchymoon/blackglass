@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from array import array
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from unicodedata import category, normalize
 
@@ -13,10 +13,19 @@ from vault.engine._normalization import normalize_visible
 from vault.interfaces import Reason
 
 _SPACE = re.compile(r"\s+")
+# Shorter secrets, such as a one-letter value after "key:", count only as whole words.
+_SHORT_SECRET = 4
+# Cyrillic, Greek and Turkish letters that look like Latin ones, after case folding.
+_LOOKALIKES = str.maketrans(
+    "\u0430\u0432\u0435\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445"
+    "\u0455\u0456\u0458\u04bb\u0501\u051b\u051d"
+    "\u03b1\u03b2\u03b5\u03b6\u03b7\u03b9\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u0131",
+    "abekmhopctyxsijhdqwabezhikmnoptyxi",
+)
 
 
 def _fold(text: str) -> str:
-    return normalize("NFD", normalize("NFD", text).casefold())
+    return normalize("NFD", normalize("NFD", text).casefold()).translate(_LOOKALIKES)
 
 
 def value_key(value: str, kind: ValueKind) -> str:
@@ -91,31 +100,58 @@ class Literals:
         if not (self._exact or self._folded):
             return
         text = normalize_visible(text)
-        for start, end, labels in _occurrences(text, self._exact):
-            for kind, reason in labels.items():
-                yield Match(start, end, kind, reason)
+        yield from self._find_secrets(text)
         if self._folded:
             folded, offsets = _fold_document(text)
-            for start, end, labels in _occurrences(folded, self._folded):
-                span = (start, end) if offsets is None else offsets.span(start, end)
-                if span is not None and whole_word(text, *span):
+
+            def original(start: int, end: int) -> tuple[int, int] | None:
+                return (start, end) if offsets is None else offsets.span(start, end)
+
+            def accept(start: int, end: int) -> bool:
+                span = original(start, end)
+                return span is not None and whole_word(text, *span)
+
+            for start, end, labels in _occurrences(folded, self._folded, accept):
+                if span := original(start, end):
                     for kind, reason in labels.items():
                         yield Match(*span, kind, reason)
 
+    def _find_secrets(self, text: str) -> Iterator[Match]:
+        def accept(start: int, end: int) -> bool:
+            return end - start >= _SHORT_SECRET or (
+                any(map(str.isalnum, text[start:end])) and whole_word(text, start, end)
+            )
+
+        # Join overlaps at once: a hostile document can hold one at every character.
+        joined: Match | None = None
+        for start, end, labels in _occurrences(text, self._exact, accept):
+            if joined is not None and start < joined.end:
+                start = min(start, joined.start)
+            elif joined is not None:
+                yield joined
+            joined = Match(start, end, ValueKind.SECRET, labels[ValueKind.SECRET])
+        if joined is not None:
+            yield joined
+
 
 def _occurrences(
-    text: str, literals: Mapping[str, Mapping[ValueKind, Reason]]
+    text: str,
+    literals: Mapping[str, Mapping[ValueKind, Reason]],
+    accept: Callable[[int, int], bool],
 ) -> Iterator[tuple[int, int, Mapping[ValueKind, Reason]]]:
+    """The accepted occurrences, and of those that end together only the longest."""
     small: dict[str, Mapping[ValueKind, Reason]] = {}
     for word, labels in literals.items():
         # str.find avoids building a huge trie for values such as private key blocks.
         if len(word) > 1024:
             for start in _long_occurrences(text, word):
-                yield start, start + len(word), labels
+                if accept(start, start + len(word)):
+                    yield start, start + len(word), labels
         elif len(literals) == 1:
             start = text.find(word)
             while start != -1:
-                yield start, start + len(word), labels
+                if accept(start, start + len(word)):
+                    yield start, start + len(word), labels
                 start = text.find(word, start + 1)
         else:
             small[word] = labels
@@ -156,7 +192,9 @@ def _occurrences(
         match = index if nodes[index].labels else nodes[index].suffix
         while match:
             node = nodes[match]
-            yield end - node.length, end, node.labels
+            if accept(end - node.length, end):
+                yield end - node.length, end, node.labels
+                break
             match = node.suffix
 
 

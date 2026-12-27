@@ -2,44 +2,83 @@ import re
 from collections.abc import Iterator
 
 from contracts import PLACEHOLDER_PATTERN, ValueKind
-from vault.engine._matches import Match, whole_word
+from vault.engine._matches import WORD, Match, in_word
 from vault.interfaces import Reason
 
-_HORIZONTAL = r"[^\S\r\n\v\f\x85\u2028\u2029]"
-_SYMBOL = r"(?:US\$|CA\$|AU\$|[$€£¥₹₩₽₺₱₪₦₫])"
-_CURRENCY_CODE = r"(?:USD|EUR|GBP|INR|CAD|AUD|JPY|CNY|CHF|HKD|NZD|Rs\.?)"
+_LINE_BREAKS = r"\r\n\v\f\x85\u2028\u2029"
+_HORIZONTAL = rf"[^\S{_LINE_BREAKS}]"
+_NEXT_LINE = rf"{_HORIZONTAL}*+(?:\r\n|[{_LINE_BREAKS}]){_HORIZONTAL}*+"
+_MARKS = r"[*_~`]{0,3}+"
+
+_SYMBOL = (
+    r"(?:(?<![^\W\d_])[a-z]{1,3}\$|[$\u00a2-\u00a5\u058f\u060b\u09f3\u0e3f\u20a0-\u20cf\ufdfc])"
+)
+# Everyday words such as "all", "top" and "try" are codes too, so most count only in capitals.
+_CURRENCY_CODE = (
+    r"(?:USD|EUR|GBP|INR|CAD|AUD|JPY|CNY|CHF|HKD|NZD|Rs\.?|(?-i:"
+    r"AED|AFN|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BDT|BGN|BHD|BIF|BMD|BND|BOB|BRL|BSD|BTN|BWP|BYN|"
+    r"BZD|CDF|CLP|CNH|COP|CRC|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|"
+    r"GTQ|GYD|HNL|HTG|HUF|IDR|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KRW|KWD|KYD|KZT|LAK|LBP|"
+    r"LKR|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MXN|MYR|MZN|NAD|NGN|NIO|NOK|"
+    r"NPR|NTD|OMR|PAB|PEN|PGK|PHP|PKR|PLN|PYG|QAR|RMB|RON|RSD|RUB|RWF|SAR|SBD|SCR|SDG|SEK|SGD|"
+    r"SHP|SLE|SOS|SRD|SSP|STN|SYP|SZL|THB|TJS|TMT|TND|TRY|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|VND|"
+    r"VUV|WST|XAF|XCD|XOF|XPF|YER|ZAR|ZMW|ZWL|BTC|ETH|USDC|USDT))"
+)
 _CURRENCY_NAME = r"(?:dollars?|euros?|pounds?|rupees?|yen|yuan|francs?|pesos?|won|rubles?)"
-_UNSIGNED = rf"(?:\d++(?:[,.]\d++|{_HORIZONTAL}++\d{{3}}(?!\d))*+|[.,]\d++)"
 _SIGN = r"[+-]"
-_MAGNITUDE = rf"(?:{_HORIZONTAL}*+(?:thousand|million|billion|crore|lakh|bn|[kmb])(?![^\W\d]))?+"
-_NUMBER = re.compile(rf"(?<!\w){_SIGN}?{_UNSIGNED}{_MAGNITUDE}", re.I)
+_UNSIGNED = rf"(?:\d++(?:[,.'\u2019_]\d++|{_HORIZONTAL}++\d{{3}}(?!\d))*+|[.,]\d++)"
+_MAGNITUDE = (
+    rf"(?:(?:{_HORIZONTAL}*+|-)(?:thousands?|millions?|billions?|trillions?|crores?|lakhs?|lacs?|"
+    rf"mn|mm|mln|mio|bn|bln|tn|trn|cr|[kmbt])(?![^\W\d_]))"
+)
+_SOME = rf"{_UNSIGNED}{_MAGNITUDE}?+"
+_ANY_CURRENCY = rf"(?:{_SYMBOL}|{_CURRENCY_CODE}{_HORIZONTAL}*+)"
+_RANGE = (
+    rf"(?:{_HORIZONTAL}*+-{_HORIZONTAL}*+{_ANY_CURRENCY}?+{_SOME}|"
+    rf"{_HORIZONTAL}++(?:to|and){_HORIZONTAL}++{_ANY_CURRENCY}?+{_UNSIGNED}{_MAGNITUDE})"
+)
 _PREFIX_AMOUNT = re.compile(
-    rf"(?:(?<![^\W\d]){_SIGN}?{_SYMBOL}|(?<!\w){_SIGN}?{_CURRENCY_CODE})"
-    rf"{_HORIZONTAL}*+{_SIGN}?{_UNSIGNED}{_MAGNITUDE}(?!\w)",
+    rf"{_SIGN}?+(?:{_SYMBOL}|(?<!{WORD}){_CURRENCY_CODE})"
+    rf"(?:{_HORIZONTAL}*+:)?+{_HORIZONTAL}*+{_MARKS}{_HORIZONTAL}*+{_SIGN}?+{_SOME}{_RANGE}?+"
+    rf"(?:{_HORIZONTAL}*+(?:{_CURRENCY_CODE}|{_CURRENCY_NAME})(?!{WORD}))?+",
     re.I,
 )
+_NUMBER = re.compile(rf"(?<!{WORD}){_SIGN}?+{_SOME}{_RANGE}?+", re.I)
 _SUFFIX_CURRENCY = re.compile(
-    rf"{_HORIZONTAL}*+(?:{_SYMBOL}|(?:{_CURRENCY_CODE}|{_CURRENCY_NAME})(?!\w))", re.I
+    rf"{_SYMBOL}|{_HORIZONTAL}++{_SYMBOL}(?!\d)|"
+    rf"{_HORIZONTAL}*+(?:{_CURRENCY_CODE}|{_CURRENCY_NAME})(?!{WORD})",
+    re.I,
+)
+# Across a line break, only a number that looks like money counts: "USD\n2,000,000".
+_LARGE = rf"(?=\d++[,.'\u2019]\d|\d{{4}}|\d++{_MAGNITUDE})"
+_AMOUNT_BELOW = re.compile(
+    rf"(?<!\d)(?<!\d\s)(?:{_SYMBOL}|(?<!{WORD}){_CURRENCY_CODE}):?+{_NEXT_LINE}"
+    rf"{_SIGN}?+{_LARGE}{_SOME}",
+    re.I,
+)
+_CURRENCY_BELOW = re.compile(
+    rf"(?<!{WORD}){_LARGE}{_SOME}{_NEXT_LINE}"
+    rf"(?:{_SYMBOL}|(?:{_CURRENCY_CODE}|{_CURRENCY_NAME})(?!{WORD}))"
+    rf"(?!:?{_HORIZONTAL}*+{_SIGN}?\d)",
+    re.I,
 )
 
-_EMAIL = re.compile(
-    r"(?<![\w.!#$%&*+/=?^`{|}~@-])"
-    r"\w[\w.!#$%&'*+/=?^`{|}~+-]{0,63}+@"
-    r"(?:[\w-]{1,63}\.)+[^\W\d_]{2,63}(?![\w@-]|\.[\w-])"
-)
+_EMAIL_DOMAIN = re.compile(r"@[\w-]++(?:\.[\w-]++)++")
+_EMAIL_SYMBOLS = frozenset(".!#$%&'*+/=?^_~-")
+_TWO_LETTERS = re.compile(r"[^\W\d_]{2}")
 _SEPARATOR = rf"(?:{_HORIZONTAL}*+[-.]{_HORIZONTAL}*+|{_HORIZONTAL}++)"
 _PHONE = re.compile(
-    rf"(?<![\w+])(?<!\d-)(?:"
-    rf"\+?\d{{7,15}}|"
-    rf"(?:\+\d{{1,3}}{_SEPARATOR})?"
-    rf"(?:\(\d{{2,5}}\){_SEPARATOR}?|\d{{1,4}}{_SEPARATOR})"
-    rf"(?:\d{{2,4}}{_SEPARATOR}){{0,2}}\d{{2,4}}"
-    rf")(?!\w|-\d)"
+    rf"(?<!{WORD})(?<!\+)(?<!\d-)(?:"
+    rf"(?:\+\d{{1,3}}{_SEPARATOR}?)?"
+    rf"(?:\(\d{{1,5}}\){_SEPARATOR}?|\d{{1,12}}{_SEPARATOR})"
+    rf"(?:\(\d{{1,5}}\){_SEPARATOR}?|\d{{2,12}}{_SEPARATOR})*"
+    rf"(?:\d{{2,12}}|\(\d{{1,5}}\))|"
+    rf"\+?\d{{7,19}}"
+    rf")(?!{WORD}|-\d)"
 )
-_DATE = re.compile(r"(?:\d{4}([.\-])\d{1,2}\1\d{1,2}|\d{1,2}([.\-])\d{1,2}\2\d{4})")
+_DATE = re.compile(r"(?:\d{4}([.\-])\d{1,2}\1\d{1,2}|\d{1,2}([.\-])\d{1,2}\2\d{4})(?=\s|\Z)")
 
 _LABEL_SEP = rf"(?:{_HORIZONTAL}|[-_])*+"
-_LINE_BREAKS = r"\r\n\v\f\x85\u2028\u2029"
 _QUOTES = {
     '"': '"',
     "'": "'",
@@ -50,18 +89,19 @@ _QUOTES = {
     "\u201e": "\u201d",
     "\u00ab": "\u00bb",
     "\u2039": "\u203a",
-    "\uff07": "\uff07",
-    "\uff02": "\uff02",
 }
 _CLOSING_QUOTES = "".join(dict.fromkeys(_QUOTES.values()))
 _ASSIGNMENT = re.compile(
-    rf"(?<!\w)(?:(?P<passphrase>passphrase)|pass(?:word|wd|code)?|pwd|pin|"
-    rf"(?P<api>api{_LABEL_SEP}key(?:{_LABEL_SEP}id)?)|"
-    rf"(?:access|private|secret|signing){_LABEL_SEP}key(?:{_LABEL_SEP}id)?|"
-    rf"(?:client{_LABEL_SEP})?secret|(?:access{_LABEL_SEP}|refresh{_LABEL_SEP})?token|key)"
-    rf"(?!\w)[{_CLOSING_QUOTES}]?(?:"
-    rf"(?P<strong>{_HORIZONTAL}*+(?:\([^(){_LINE_BREAKS}]*+\){_HORIZONTAL}*+)?[:=])|"
-    rf"(?P<weak>{_HORIZONTAL}++(?:is|-)(?={_HORIZONTAL}))|"
+    rf"(?:(?P<passphrase>passphrases?)|passw(?:or)?d(?:s|\d{{1,3}}|_[a-z0-9_]{{1,30}})?+|"
+    # The other labels are short, so they start a word or a part of one: DB_TOKEN, userToken.
+    rf"(?:(?<!{WORD})|(?-i:(?<=[a-z0-9])(?=[A-Z])))(?:pass(?:code)?|pwd|pin|"
+    rf"(?P<api>api{_LABEL_SEP}key(?:s|{_LABEL_SEP}id)?)|"
+    rf"(?:access|private|secret|signing){_LABEL_SEP}key(?:s|{_LABEL_SEP}id)?|"
+    rf"(?:client{_LABEL_SEP})?secrets?|(?:access{_LABEL_SEP}|refresh{_LABEL_SEP})?tokens?|key))"
+    rf"(?!{WORD})[{_CLOSING_QUOTES}]?\]?{_MARKS}(?:"
+    rf"(?P<strong>{_HORIZONTAL}*+(?:\([^(){_LINE_BREAKS}]*+\){_HORIZONTAL}*+)?{_MARKS}"
+    rf"(?::=|={{1,3}}>?|::?|\u2192)(?:[*_~`]{{1,3}}+(?=\s))?+)|"
+    rf"(?P<weak>{_HORIZONTAL}++(?:is|-|\|)(?={_HORIZONTAL}))|"
     rf"(?(api){_HORIZONTAL}++|(?!)))",
     re.I,
 )
@@ -73,17 +113,23 @@ _SPACES = re.compile(r"\s++")
 _INLINE_SPACES = re.compile(rf"{_HORIZONTAL}++")
 _LINE = re.compile(rf"[^{_LINE_BREAKS}]++")
 _UNQUOTED = re.compile(r"\S++")
-_PLACEHOLDER_PUNCTUATION = re.compile(r"[.!?]*+(?=[\s,;)}]|\Z)")
+_OPENING_MARKS = re.compile(rf"[*_~]{{1,3}}+(?=[{''.join(_QUOTES)}])")
+_FORMATTED = re.compile(r"([*_~]{1,3})(\S*[^\s*_~])\1[.,;:!?)\]}]*+")
+# One closing mark alone, as in "tiger*", may belong to the password.
+_PROSE_END = re.compile(r"(?:(?:\*\*|__|~~)[.,!?]*|[.,!?]+)\Z")
+_PLACEHOLDER_PUNCTUATION = re.compile(r"[.,;:!?)}\]\"'*_~|`]*+(?=\s|\Z)")
 _PRIVATE_KEY = re.compile(r"-----(BEGIN|END) ((?:(?!PRIVATE )[A-Z0-9]++ )*+PRIVATE KEY)-----")
 _TOKEN = re.compile(
-    r"(?<![A-Za-z0-9_])(?:"
+    r"(?<![A-Za-z0-9])(?:"
     r"gh[pousr]_[A-Za-z0-9]{30,}+|github_pat_[A-Za-z0-9_]{30,}+|"
     r"(?:[sr]k_(?:live|test)_|sk-)[A-Za-z0-9_-]{16,}+|"
     r"(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])|AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])|"
-    r"xox[baprs]-[A-Za-z0-9-]{10,}+|"
-    r"eyJ[A-Za-z0-9_-]++\.[A-Za-z0-9_-]++\.[A-Za-z0-9_-]++"
+    r"xox[baprs]-[A-Za-z0-9-]{10,}+"
     r")"
 )
+# Starting only where a run of token characters starts keeps the search linear.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])([A-Za-z0-9_-]++)\.(?=([A-Za-z0-9_-]++\.[A-Za-z0-9_-]++))")
+_JWT_START = re.compile(r"(?<![A-Za-z0-9])eyJ")
 
 
 def _assignments(text: str) -> Iterator[Match]:
@@ -91,8 +137,7 @@ def _assignments(text: str) -> Iterator[Match]:
     while label := _ASSIGNMENT.search(text, offset):
         strong = label["strong"] is not None
         passphrase = strong and label["passphrase"] is not None
-        spaces = _SPACES if strong and not passphrase else _INLINE_SPACES
-        padding = spaces.match(text, label.end())
+        padding = (_SPACES if strong else _INLINE_SPACES).match(text, label.end())
         start = offset = padding.end() if padding is not None else label.end()
         if start == len(text):
             return
@@ -106,11 +151,14 @@ def _assignments(text: str) -> Iterator[Match]:
             line = _LINE.match(text, start)
             if line is not None:
                 offset = line.end()
-                punctuation = "".join(_QUOTES) + _CLOSING_QUOTES + ".,;!?)"
+                punctuation = "".join(_QUOTES) + _CLOSING_QUOTES + ".,;!?)*_~|"
                 if not PLACEHOLDER_PATTERN.fullmatch(line[0].strip().strip(punctuation)):
                     yield Match(start, offset, ValueKind.SECRET, Reason.SECRET)
             continue
 
+        marks = _OPENING_MARKS.match(text, start)
+        if marks is not None:
+            start = marks.end()
         quoted = _QUOTED.get(text[start])
         if quoted is None:
             placeholder = PLACEHOLDER_PATTERN.match(text, start)
@@ -123,13 +171,22 @@ def _assignments(text: str) -> Iterator[Match]:
         value = (quoted or _UNQUOTED).match(text, start)
         if value is None or value.end() == start:
             continue
-        end = offset = value.end()
+        end = value.end()
         if quoted is None:
             # A separator at the end can belong to the surrounding sentence.
             while end > start + 1 and text[end - 1] in ",;)}":
                 end -= 1
+            formatted = _FORMATTED.fullmatch(text, start, end)
+            if formatted is not None:
+                start, end = formatted.span(2)
         if not strong:
-            candidate = text[start:end] if quoted is not None else text[start:end].rstrip(".,!?")
+            # Prose can lead to another label: "api key and password: ...".
+            offset = start
+            candidate = text[start:end]
+            if quoted is None:
+                candidate = _PROSE_END.sub("", candidate.lstrip("*_~"))
+            if not any(map(str.isalnum, candidate)):
+                continue
             if label["weak"] is None:
                 if not any(character.isdecimal() for character in candidate):
                     continue
@@ -138,6 +195,7 @@ def _assignments(text: str) -> Iterator[Match]:
                 for character in candidate
             ):
                 continue
+        offset = value.end()
         yield Match(start, end, ValueKind.SECRET, Reason.SECRET)
 
 
@@ -145,6 +203,9 @@ def secrets(text: str) -> Iterator[Match]:
     yield from _assignments(text)
     for token in _TOKEN.finditer(text):
         yield Match(*token.span(), ValueKind.SECRET, Reason.SECRET)
+    for token in _JWT.finditer(text):
+        if start := _JWT_START.search(text, *token.span(1)):
+            yield Match(start.start(), token.end(2), ValueKind.SECRET, Reason.SECRET)
 
     start = 0
     key_type = None
@@ -160,25 +221,39 @@ def secrets(text: str) -> Iterator[Match]:
 
 
 def personal_data(text: str) -> Iterator[Match]:
-    for amount in _PREFIX_AMOUNT.finditer(text):
-        start = amount.start()
-        if whole_word(text, *amount.span()) or (start > 0 and text[start - 1].isdecimal()):
+    for pattern in (_PREFIX_AMOUNT, _AMOUNT_BELOW, _CURRENCY_BELOW):
+        for amount in pattern.finditer(text):
             yield Match(*amount.span(), ValueKind.AMOUNT, Reason.AMOUNT)
     for number in _NUMBER.finditer(text):
-        suffix = _SUFFIX_CURRENCY.match(text, number.end())
-        if suffix and (
-            whole_word(text, number.start(), suffix.end())
-            or (suffix.end() < len(text) and text[suffix.end()].isdecimal())
-        ):
+        if suffix := _SUFFIX_CURRENCY.match(text, number.end()):
             yield Match(number.start(), suffix.end(), ValueKind.AMOUNT, Reason.AMOUNT)
-    for email in _EMAIL.finditer(text):
-        if whole_word(text, *email.span()):
-            yield Match(*email.span(), ValueKind.EMAIL, Reason.EMAIL)
-    for phone in _PHONE.finditer(text):
-        value = phone[0]
-        if (
-            7 <= sum(character.isdecimal() for character in value) <= 15
-            and not _DATE.fullmatch(value)
-            and whole_word(text, *phone.span())
-        ):
+    yield from _emails(text)
+    yield from _phones(text)
+
+
+def _emails(text: str) -> Iterator[Match]:
+    previous = 0
+    for domain in _EMAIL_DOMAIN.finditer(text):
+        # Formatting can touch the address on both sides, as in `_name@example.com_`.
+        end = domain.end()
+        while text[end - 1] in "_-":
+            end -= 1
+        if not _TWO_LETTERS.search(text, text.rfind(".", 0, end), end):
+            continue
+        start = domain.start()
+        while start > previous and (in_word(text[start - 1]) or text[start - 1] in _EMAIL_SYMBOLS):
+            start -= 1
+        while start < domain.start() and not text[start].isalnum():
+            start += 1
+        if start < domain.start():
+            yield Match(start, end, ValueKind.EMAIL, Reason.EMAIL)
+        previous = domain.end()
+
+
+def _phones(text: str) -> Iterator[Match]:
+    offset = 0
+    while phone := _PHONE.search(text, offset):
+        date = _DATE.match(text, *phone.span())
+        offset = phone.end() if date is None else date.end()
+        if date is None and sum(map(str.isdecimal, phone[0])) >= 7:
             yield Match(*phone.span(), ValueKind.PHONE, Reason.PHONE)

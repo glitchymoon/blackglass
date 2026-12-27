@@ -67,6 +67,25 @@ def test_planted_values_are_blocked_at_approval(placeholder: str, variant: str |
         ("+1 (415) 555\u20130136", ValueKind.PHONE),
         ("020\u00a07946\u00a00958", ValueKind.PHONE),
         ("415.555.0136", ValueKind.PHONE),
+        ("01 23 45 67 89", ValueKind.PHONE),
+        ("+33 1 23 45 67 89", ValueKind.PHONE),
+        ("98765 43210", ValueKind.PHONE),
+        ("+91 98765 43210", ValueKind.PHONE),
+        ("+44(0)20 7946 0958", ValueKind.PHONE),
+        ("john\uff20zeta.example", ValueKind.EMAIL),
+        ("$2mn", ValueKind.AMOUNT),
+        ("\uff042,000,000", ValueKind.AMOUNT),
+        ("$2 trillion", ValueKind.AMOUNT),
+        ("$2-3 million", ValueKind.AMOUNT),
+        ("2 to 3 million euros", ValueKind.AMOUNT),
+        ("$2 to 3 million", ValueKind.AMOUNT),
+        ("S$3,000,000", ValueKind.AMOUNT),
+        ("SGD 4,000,000", ValueKind.AMOUNT),
+        ("USD: 2,000,000", ValueKind.AMOUNT),
+        ("USD\n2,000,000", ValueKind.AMOUNT),
+        ("2,000,000\nUSD", ValueKind.AMOUNT),
+        ("CHF 2'000'000", ValueKind.AMOUNT),
+        ("\u20b95cr", ValueKind.AMOUNT),
     ],
 )
 def test_new_personal_data_is_detected(value: str, kind: ValueKind) -> None:
@@ -159,7 +178,7 @@ def test_invisible_characters_do_not_break_detected_values(value: str, kind: Val
     assert [(leak.start, leak.end, leak.kind) for leak in leaks] == [(3, 3 + len(value), kind)]
 
 
-def test_secret_wins_then_longer_span_wins_across_overlaps() -> None:
+def test_overlaps_are_hidden_whole_and_a_secret_stays_separate() -> None:
     terms = (
         CompanyTerm(value="Red Maple", kind=ValueKind.COMPANY),
         CompanyTerm(value="Maple Research Center", kind=ValueKind.PERSON),
@@ -169,16 +188,81 @@ def test_secret_wins_then_longer_span_wins_across_overlaps() -> None:
     )
     text = "Red Maple Research Center East; password: blue-beacon partners"
     masked = engine.mask(text, terms)
-    assert masked.text == "Red [PERSON_1] East; password: [SECRET_1] partners"
+    assert masked.text == "[PERSON_1]; password: [SECRET_1] [COMPANY_1]"
     assert [value.original for value in masked.hidden.values()] == [
-        "Maple Research Center",
+        "Red Maple Research Center East",
         "blue-beacon",
+        "partners",
     ]
     leaks = engine.find_leaks(text, masked, terms)
     assert [text[leak.start : leak.end] for leak in leaks] == [
-        "Maple Research Center",
+        "Red Maple Research Center East",
         "blue-beacon",
+        "partners",
     ]
+
+
+FORMATS = ("_{}_", "__{}__", "*{}*", "**{}**", "`{}`", "|{}|", "~~{}~~", "# {}", "[{}](x)")
+
+
+@pytest.mark.parametrize("form", FORMATS)
+@pytest.mark.parametrize(
+    ("value", "kind"),
+    [
+        ("Acme Corp", ValueKind.COMPANY),
+        ("john@zeta.example", ValueKind.EMAIL),
+        ("+1 555 010 1234", ValueKind.PHONE),
+        ("$2,000,000", ValueKind.AMOUNT),
+        ("2 million euros", ValueKind.AMOUNT),
+        ("gh" + "p_" + "abc123" * 6, ValueKind.SECRET),
+    ],
+)
+def test_formatting_never_hides_a_value_from_the_engine(
+    value: str, kind: ValueKind, form: str
+) -> None:
+    terms = (CompanyTerm(value="Acme Corp", kind=ValueKind.COMPANY),)
+    text = form.format(value)
+    assert engine.mask(text, terms).text == form.format(f"[{kind}_1]")
+    [leak] = engine.find_leaks(text, engine.mask("", ()), terms)
+    assert text[leak.start : leak.end] == value
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Acme Corp\u00b9 and Acme Corp\u2122", "[COMPANY_1]\u00b9 and [COMPANY_1]\u2122"),
+        ("\uff21\uff43\uff4d\uff45 \uff23\uff4f\uff52\uff50", "[COMPANY_1]"),
+        ("\U0001d400\U0001d41c\U0001d426\U0001d41e Corp", "[COMPANY_1]"),
+        ("\u0410cme Corp", "[COMPANY_1]"),
+        ("\u4e0eAcme Corp\u7b7e\u8ba2", "\u4e0e[COMPANY_1]\u7b7e\u8ba2"),
+        ("\u4e0e\u534e\u4e3a\u7b7e\u8ba2", "\u4e0e[COMPANY_1]\u7b7e\u8ba2"),
+        ("\u0648Acme Corp", "\u0648[COMPANY_1]"),
+        ("Finch Labs of\ufb01ce", "[COMPANY_1] of\ufb01ce"),
+        ("\ufb01nch labs", "[COMPANY_1]"),
+        ("Acme Corps, xAcme Corp", "Acme Corps, xAcme Corp"),
+    ],
+)
+def test_company_names_match_as_a_reader_sees_them(text: str, expected: str) -> None:
+    terms = [
+        CompanyTerm(value=value, kind=ValueKind.COMPANY)
+        for value in ("Acme Corp", "\u534e\u4e3a", "Finch Labs")
+    ]
+    masked = engine.mask(text, terms)
+    assert masked.text == expected
+    assert engine.restore(masked.text, masked, masked.text).text == text
+    assert bool(engine.find_leaks(text, masked, terms)) == (text != expected)
+
+
+def test_each_address_in_a_pair_is_hidden() -> None:
+    masked = engine.mask("jane@zeta.example/john@zeta.example", ())
+    assert masked.text == "[EMAIL_1]/[EMAIL_2]"
+
+
+def test_a_very_short_secret_does_not_blank_out_the_rest() -> None:
+    masked = engine.mask("key: a and data", ())
+    assert masked.text == "key: [SECRET_1] and data"
+    assert engine.find_leaks("data", masked, ()) == []
+    assert len(engine.find_leaks("a", masked, ())) == 1
 
 
 def test_kinds_number_independently_and_secret_literals_are_case_sensitive() -> None:
@@ -225,6 +309,22 @@ def test_known_secret_cannot_be_exposed_as_a_company_term_or_restored() -> None:
         ("api key password: ", "winter-moon", ""),
         ("pa\u200bss\u00adword\u200d (\ufeffportal): ", "winter\u2060moon", ""),
         ("passphrase: ", "all the made-up words", "\nNext line stays visible"),
+        ("passphrase:\n", "all the made-up words", "\nNext line stays visible"),
+        ("DB_PASSWORD=", "winter-moon", ""),
+        ("AWS_SECRET_ACCESS_KEY=", "abcd/efgh", ""),
+        ("userPassword: ", "winter-moon", ""),
+        ("passwords: ", "winter-moon", ""),
+        ("**Password**: ", "winter-moon", ""),
+        ("**Password:** **", "winter-moon", "**, and"),
+        ("_Password:_ ", "winter-moon", ""),
+        ("| Password | ", "winter-moon", " |"),
+        ("Password\uff1a", "winter-moon", ""),
+        ("password := ", "winter-moon", ""),
+        ("'password' => '", "winter-moon", "'"),
+        ('config["password"] = "', "winter moon", '"'),
+        ("password is ", "tiger*", ""),
+        ("api key and password: ", "winter-moon", ""),
+        ("password: ", "[SECRET_8],winter-moon", ""),
         ("api\u2011key = “", "east meadow", "”"),
         ("password: \u2018", "Jules'river", "\u2019"),
         ('{"api_key": "', 'sample\\"sunflower', '"}'),
@@ -259,7 +359,10 @@ def test_detects_new_secrets_on_both_paths(before: str, value: str, after: str) 
         "password - see section 4",
         "a key is needed",
         "api key management",
-        "passphrase:\nWaiting for input",
+        "the **password is required** here",
+        "Version 1.2.3 of 2024, page 12-14",
+        "2024-01-15 12:30",
+        "all 5 items, try 3 times, top 10",
         'passphrase: "[SECRET_1]"',
     ],
 )
@@ -360,6 +463,21 @@ def test_restore_uses_approved_spelling_and_offsets_in_restored_text() -> None:
     ]
 
 
+def test_a_full_width_placeholder_gets_a_warning() -> None:
+    masked = engine.mask("Acme Corp", TERMS)
+    answer = "\uff3bCOMPANY_1\uff3d"
+    restored = engine.restore(answer, masked, masked.text)
+    assert restored.text == answer
+    assert restored.warnings == [Finding(0, len(answer), Reason.CHANGED_PLACEHOLDER)]
+
+
+def test_a_short_answer_cannot_grow_without_limit() -> None:
+    masked = engine.mask("$" + "1" * 50_000, ())
+    restored = engine.restore("[AMOUNT_1]" * 20_000, masked, masked.text)
+    assert len(restored.text) < 11_000_000
+    assert restored.text.endswith("[AMOUNT_1]")
+
+
 def test_restored_values_are_never_scanned_for_placeholders() -> None:
     masked = MaskedDocument(
         "[COMPANY_1] | [COMPANY_2]",
@@ -395,3 +513,30 @@ def test_hostile_megabyte_finishes_quickly() -> None:
     assert masked.hidden["[SECRET_1]"].original == text[len(prefix) :]
     assert engine.find_leaks(masked.text, masked, terms) == []
     assert perf_counter() - started < 5
+
+
+def _nested_secrets() -> str:
+    values = "".join(f"key:{'a' * length}\n" for length in range(1, 900))
+    return values + "a" * 600_000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _nested_secrets(),
+        "eyJ-" * 250_000,
+        "eyJa." * 200_000,
+        "(12)" * 250_000,
+        "12-" * 330_000,
+        "1 to " * 200_000,
+        "password**" * 100_000,
+        "a@b." * 250_000,
+        "_" * 1_000_000,
+    ],
+    ids=["nested", "jwt", "jwt parts", "brackets", "phone", "range", "label", "email", "marks"],
+)
+def test_crafted_documents_do_not_stall_the_vault(text: str) -> None:
+    started = perf_counter()
+    masked = engine.mask(text, TERMS)
+    assert engine.find_leaks(masked.text, masked, TERMS) == []
+    assert perf_counter() - started < 8

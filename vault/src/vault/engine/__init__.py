@@ -1,5 +1,5 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
@@ -10,9 +10,22 @@ from vault.engine._normalization import VisibleText
 from vault.engine._patterns import personal_data, secrets
 from vault.interfaces import Finding, Leak, MaskedDocument, Reason, RestoredAnswer
 
+# A short answer can repeat one long value. Past this length, placeholders stay as they are.
+_MAX_RESTORED = 10_000_000
 _PLACEHOLDER_LIKE = re.compile(
-    rf"\[\s*+(?i:{'|'.join(ValueKind)})(?:\s*+[_\u2010\u2011\u2012\u2013\u2014-]\s*+|\s++)[0-9]++\s*+\]"
+    rf"[\[\uff3b]\s*+(?i:{'|'.join(ValueKind)})(?:\s*+[_\uff3f\u2010\u2011\u2012\u2013\u2014-]\s*+|\s++)[0-9]++\s*+[\]\uff3d]"
 )
+
+
+def _in_original(visible: VisibleText, matches: Iterable[Match]) -> Iterator[Match]:
+    previous = 0
+    for match in matches:
+        # One written character can read as several, so two matches can share it.
+        start, end = visible.original_span(match.start, match.end)
+        start = max(start, previous)
+        if start < end:
+            yield Match(start, end, match.kind, match.reason)
+            previous = end
 
 
 class MaskingEngine:
@@ -23,7 +36,7 @@ class MaskingEngine:
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         # A password detected at its label is also sensitive at unlabelled occurrences.
-        secret_matches = list(select(visible.text, placeholders, secrets(visible.text)))
+        secret_matches = select(visible.text, placeholders, secrets(visible.text))
         for match in secret_matches:
             literals.add(visible.text[match.start : match.end], ValueKind.SECRET, match.reason)
         detected = select(
@@ -31,10 +44,7 @@ class MaskingEngine:
             placeholders,
             chain(secret_matches, literals.find(visible.text), personal_data(visible.text)),
         )
-        matches = [
-            Match(*visible.original_span(match.start, match.end), match.kind, match.reason)
-            for match in detected
-        ]
+        matches = list(_in_original(visible, detected))
         if not matches:
             return MaskedDocument(text, {})
 
@@ -64,8 +74,10 @@ class MaskingEngine:
             literals.find(visible.text), secrets(visible.text), personal_data(visible.text)
         )
         return [
-            Leak(*visible.original_span(match.start, match.end), match.reason, match.kind)
-            for match in select(visible.text, Placeholders(visible.text), matches)
+            Leak(match.start, match.end, match.reason, match.kind)
+            for match in _in_original(
+                visible, select(visible.text, Placeholders(visible.text), matches)
+            )
         ]
 
     def restore(self, answer: str, masked: MaskedDocument, approved_text: str) -> RestoredAnswer:
@@ -86,7 +98,11 @@ class MaskingEngine:
                     else Reason.CHANGED_PLACEHOLDER
                 )
                 warnings.append(Finding(length, length + len(name), reason))
-            elif value is not None and value.kind != ValueKind.SECRET:
+            elif (
+                value is not None
+                and value.kind != ValueKind.SECRET
+                and (length + len(value.original) <= _MAX_RESTORED)
+            ):
                 replacement = value.original
             chunks.extend((prefix, replacement))
             length += len(replacement)
