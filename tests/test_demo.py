@@ -39,6 +39,8 @@ def test_the_demo_starts_beside_an_unfilled_env_file(tmp_path: Path) -> None:
         assert process.stdout
         assert process.stdout.readline() == "\n", process.stdout.read()
         assert process.stdout.readline().startswith("Blackglass demo.")
+        assert process.stdout.readline() == "\n"
+        assert process.stdout.readline().startswith(f"Open http://localhost:{port} ")
         process.send_signal(signal.SIGTERM)
         assert process.wait(20) == 0
     finally:

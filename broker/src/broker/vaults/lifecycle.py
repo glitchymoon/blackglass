@@ -101,6 +101,11 @@ class SpriteVaultManager:
         self._boundary = asyncio.Lock()
         self._accepting = False
 
+    def holds(self, session_id: UUID) -> bool:
+        """Whether this session may still have a vault, even one whose creation failed."""
+        name = _name(session_id)
+        return name in self.fleet.allocations or name in self.fleet.pending
+
     async def startup(self) -> None:
         async with self._boundary:
             if not self._accepting:

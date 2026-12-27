@@ -5,6 +5,7 @@ from typing import Final
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
+from broker.login.employees import is_visitor
 from contracts import Receipt, SessionStatus, ValueKind
 
 _STATUSES: Final = {
@@ -79,6 +80,7 @@ def render(receipt: Receipt) -> str:
 
     return _TEMPLATES.get_template("receipt.html").render(
         receipt=receipt,
+        visitor=is_visitor(receipt.employee_id),
         headline=headline,
         detail=detail,
         released=released,

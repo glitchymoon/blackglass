@@ -142,3 +142,7 @@ footer {
     grid-row: span 2;
   }
 }
+
+a {
+  color: inherit;
+}

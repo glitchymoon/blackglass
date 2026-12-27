@@ -14,6 +14,8 @@ import pytest
 
 import demo
 from broker.app import create_app
+from broker.demo.trials import LABEL
+from tests.broker.demo.test_demo import visitor
 from tests.broker.login.standins import ALICE, PASSWORDS, TOKENS, employees, ticket_in
 from tests.broker.mcp.harness import call, eventually, serve
 from tests.broker.test_whole_broker import ai, browser
@@ -119,4 +121,50 @@ def test_the_ai_sees_only_what_the_employee_approved(
 
     assert PASSWORDS
     assert TOKENS
+    asyncio.run(run())
+
+
+def test_a_visitor_tries_the_demo_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sprites: demo.LocalSprites
+) -> None:
+    monkeypatch.setenv("BROKER_DEMO_ENABLED", "true")
+    monkeypatch.setenv("BROKER_DEMO_ANSWER_FILE", str(samples.DEMO / "answer.txt"))
+
+    async def run() -> None:
+        services, sprites = demo.local_services(tmp_path, demo.find_files(None))
+        async with (
+            asyncio.timeout(60),
+            serve(create_app(services)) as base,
+            visitor(base) as someone,
+        ):
+            assert (await someone.press()).status_code == 303
+            address = await someone.review()
+            [vault] = sprites.vaults.values()
+            ticket = ticket_in((await someone.get(address)).text)
+            async with vault_browser(f"https://127.0.0.1:{vault.port}", ticket) as page:
+
+                async def form() -> Form:
+                    return Form((await page.get("/review")).text)
+
+                while not (review := await form()).text:  # noqa: ASYNC110 - it polls a page
+                    await asyncio.sleep(0.05)
+                assert review.text.strip() == samples.read("masked.txt").strip()
+
+                data = {"csrf": review.csrf, "text": samples.read("approved.txt")}
+                assert (await page.post("/review/approve", data=data)).status_code == 303
+                answered = await form()
+                while LABEL not in answered.all_text:
+                    await asyncio.sleep(0.05)
+                    answered = await form()
+                shown = " ".join(answered.all_text.split())
+                assert " ".join(samples.read("restored.txt").split()) in shown
+                finished = await page.post("/review/finish", data={"csrf": answered.csrf})
+                assert finished.status_code == 200
+
+            await eventually(lambda: not sprites.vaults, seconds=25)
+            receipt = await someone.get(address.replace("sessions", "receipts"))
+            assert receipt.status_code == 200
+            assert "Finished" in receipt.text
+            assert "Acme" not in receipt.text
+
     asyncio.run(run())

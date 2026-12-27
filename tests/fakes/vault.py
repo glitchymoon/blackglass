@@ -87,6 +87,11 @@ class FakeVault:
         assert self.status is SessionStatus.ANSWERED
         self._status = SessionStatus.CLOSED
 
+    def end(self, status: SessionStatus) -> None:
+        """End the review without an approval: rejected by the employee, or expired."""
+        assert self.status is SessionStatus.IN_REVIEW
+        self._status = status
+
     def approve(self, text: str) -> None:
         """Do what the employee does on the review page. A leak leaves the session in review."""
         assert self.ingested

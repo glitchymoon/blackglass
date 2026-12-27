@@ -257,6 +257,7 @@ def main() -> None:
     # removes the folder below. A closed terminal sends SIGHUP, which gets the same treatment.
     signal.signal(signal.SIGTERM, leave)
     signal.signal(signal.SIGHUP, hang_up)
+    has_page = options.files is None  # the page is about the sample
     files = find_files(options.files and options.files.resolve())
     with (
         tempfile.TemporaryDirectory(prefix="blackglass-demo-") as folder,
@@ -272,21 +273,28 @@ def main() -> None:
                 "BROKER_MCP_ALLOWED_HOSTS": '["localhost:*", "127.0.0.1:*"]',
                 # Vaults share one host name here, so a second one would take the first's cookie.
                 "BROKER_MCP_MAX_SESSIONS_PER_EMPLOYEE": "1",
+                "BROKER_DEMO_ENABLED": str(has_page),
+                "BROKER_DEMO_ANSWER_FILE": str(DEMO / "answer.txt"),
                 "BROKER_RECEIPTS_PATH": str(Path(folder) / "receipts.sqlite"),
             }
         )
         services, sprites = local_services(Path(folder), files)
         app = create_app(services)
+        page = f"""
+Open {url} in Chrome and press the button. No login or AI tool is needed.
+
+Or use your own AI tool:
+"""
         print(
             f"""
 Blackglass demo. Box and Fly.io are stand-ins, and vaults here are NOT sealed: use made-up files.
-
+{page if has_page else ""}
 1. Give your AI tool the connector, for example:
    claude mcp add --transport http blackglass {url}/mcp --header "Authorization: Bearer {token}"
 2. Ask it, for example: "Use blackglass to get the Acme contract and list its risks."
 3. Open the link it gives you, in Chrome. Log in as {EMPLOYEE} with the password {password}
-   Your browser will warn about the vault's home-made certificate. For this demo, continue.
 
+Your browser will warn about the vault's home-made certificate. For this demo, continue.
 This login works until you stop the demo with Ctrl-C.
 """,
             flush=True,

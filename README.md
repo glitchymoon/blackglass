@@ -27,11 +27,19 @@ just check
 just demo
 ```
 
-`just demo` runs the whole flow with stand-ins for Box and Fly.io, and prints what to do. Vaults are
-not sealed there, so use made-up files only.
+`just demo` runs the whole flow with stand-ins for Box and Fly.io, and prints what to do: open
+the demo page, or connect your own AI tool. Vaults are not sealed there, so use made-up files only.
 
 `just dev` needs the settings in [.env.example](.env.example) and prints the address of each
 service. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### The demo page
+
+With `BROKER_DEMO_ENABLED=true`, the broker's address shows a page where anyone can try the made-up
+sample without a login or an AI tool. Each visitor gets an identity and a vault of their own, and
+approves the text as an employee does. No AI is connected: the answer comes from
+[demo/answer.txt](demo/answer.txt) and says so. One visitor at a time by default, because every
+visitor needs a running vault. The settings are in [.env.example](.env.example).
 
 ## License
 

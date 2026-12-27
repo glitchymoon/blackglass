@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from getpass import GetPassWarning, getpass
 from typing import Final
 
-from broker.login.employees import EMPLOYEE_ID_PATTERN, Employee
+from broker.login.employees import EMPLOYEE_ID_PATTERN, Employee, is_visitor
 from broker.login.hashing import MAX_PASSWORD_LENGTH, hash_password, hash_token
 
 _MIN_PASSWORD_LENGTH: Final = 12
@@ -24,6 +24,8 @@ _MIN_DIFFERENT_CHARACTERS: Final = 6
 def _employee_id(value: str) -> str:
     if not re.fullmatch(EMPLOYEE_ID_PATTERN, value):
         raise argparse.ArgumentTypeError("use up to 64 letters, digits, dots, dashes, underscores")
+    if is_visitor(value):
+        raise argparse.ArgumentTypeError("IDs that start with visitor- are kept for the demo")
     return value
 
 

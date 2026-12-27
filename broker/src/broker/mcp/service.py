@@ -128,8 +128,11 @@ class SessionService:
         self._opening: dict[UUID, str] = {}
         self._misses: dict[str, deque[float]] = {}
 
-    async def request_document(self, employee_id: str, description: str, task: str) -> ReviewLink:
-        session_id = uuid4()
+    async def request_document(
+        self, employee_id: str, description: str, task: str, *, session_id: UUID | None = None
+    ) -> ReviewLink:
+        """Open a session. A caller that must follow its vault even on failure picks a new ID."""
+        session_id = session_id or uuid4()
         sessions = await self._store.list_all()
         # No await from here to the reservation, or two calls could both take the last place.
         taken = {s.session_id for s in sessions if s.employee_id == employee_id}

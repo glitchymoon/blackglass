@@ -68,7 +68,9 @@ input {
   font: inherit;
 }
 
-button {
+button,
+.button {
+  display: inline-block;
   margin-top: 1.5rem;
   padding: 0.6rem 1.25rem;
   border: 0;
@@ -78,6 +80,21 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  text-decoration: none;
+}
+
+.note {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+ol {
+  padding-left: 1.25rem;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--action);
 }
 
 :focus-visible {

@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, status
 
-from broker.login.employees import Employee
+from broker.login.employees import Employee, is_visitor
 from broker.login.guesses import GuessLimiter
 from broker.login.hashing import hash_token, password_matches, random_password_hash
 
@@ -58,6 +58,30 @@ def safe_next(path: str) -> str | None:
             return None
 
 
+def _login_first(request: Request) -> HTTPException:
+    next_path = safe_next(request.url.path)
+    return HTTPException(
+        status.HTTP_303_SEE_OTHER,
+        headers={
+            "Location": f"/login?next={next_path}" if next_path else "/login",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def ask_visitor_to_log_in(request: Request, employee_id: str) -> None:
+    """Call this before refusing a page as not theirs.
+
+    A visitor of the demo may be an employee who then opened a link from their AI tool. The answer
+    is the same whether the page exists or not.
+
+    Raises:
+        HTTPException: This is a visitor. It leads to the login page.
+    """
+    if is_visitor(employee_id):
+        raise _login_first(request)
+
+
 class PasswordLogin:
     """Satisfies `EmployeeLogin`. The app needs exactly one: logins are kept in its memory."""
 
@@ -80,14 +104,7 @@ class PasswordLogin:
     async def require(self, request: Request) -> str:
         employee_id = self.current(request)
         if employee_id is None:
-            next_path = safe_next(request.url.path)
-            raise HTTPException(
-                status.HTTP_303_SEE_OTHER,
-                headers={
-                    "Location": f"/login?next={next_path}" if next_path else "/login",
-                    "Cache-Control": "no-store",
-                },
-            )
+            raise _login_first(request)
         return employee_id
 
     def employee_for_mcp_token(self, token: str) -> str | None:
@@ -139,6 +156,16 @@ class PasswordLogin:
 
         limiter.forget(key)
         return SignedIn(session=self._start(employee.id), known_browser=proof)
+
+    def sign_in_visitor(self, visitor_id: str) -> str:
+        """Start a login that needed no password, and return its cookie.
+
+        Raises:
+            ValueError: The ID could be an employee's.
+        """
+        if not is_visitor(visitor_id):
+            raise ValueError("only a visitor can log in without a password")
+        return self._start(visitor_id)
 
     def sign_out(self, request: Request) -> None:
         self._sessions.pop(request.cookies.get(SESSION_COOKIE, ""), None)
