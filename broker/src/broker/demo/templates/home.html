@@ -1,45 +1,105 @@
 {% extends "base.html" %}
 {% block title %}Try the demo{% endblock %}
 {% block head %}{% if stage == "ENDING" %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
-{% block content %}
-<h1>The AI sees only the text you approve</h1>
-<p>Blackglass lets people use an AI tool on confidential files. It hides the names, amounts and passwords in a document. You check the result, and the AI gets only the exact text you approve. Then the real names are put back into its answer, where only you can read it.</p>
-{% if stage in ("OPENING", "OPEN") %}
-<p>Your review is open.</p>
-<p><a class="button" href="/demo">Return to your review</a></p>
-{% elif stage == "ENDING" %}
-<p role="status">Your review is over. Its vault is being deleted, and your receipt will be here in a few seconds.</p>
-{% else %}
-{% if stage == "ENDED" %}
-<p><strong>Your review is over.</strong> <a href="/receipts/{{ session_id }}">See your receipt</a>, which records what was hidden and approved.</p>
-{% endif %}
-<ol>
-<li>Read a made-up contract with its names hidden.</li>
-<li>Edit it if you like, then approve or reject it.</li>
-<li>See an answer with the real names back in place.</li>
-</ol>
-<p>Everything in the sample is made up. No AI is connected either: the answer was written in advance.</p>
-{% if employee_id %}<p>You are logged in as <strong>{{ employee_id }}</strong>, so this will be a review of yours.</p>{% endif %}
-<form method="post" action="/demo">
-<button>Try it with a sample contract</button>
-</form>
-{% if upload_limit %}
-<h2>Or try it with your own text</h2>
-<p class="warning"><strong>This is a demo. Do not upload real confidential documents.</strong> Use made-up text only.</p>
-<form method="post" action="/demo/upload" enctype="multipart/form-data">
-<label for="document">Plain-text file</label>
-<input id="document" name="document" type="file" accept=".txt" required aria-describedby="document-note">
-<p class="note" id="document-note">One .txt file in UTF-8, up to {{ upload_limit }}.</p>
-<label for="people">People to hide (optional)</label>
-<textarea id="people" name="people" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
-<label for="companies">Companies to hide (optional)</label>
-<textarea id="companies" name="companies" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
-<p class="note" id="names-note">One name on each line, up to {{ max_names }} in all. The vault looks for names by itself, but it can miss some, and a listed name is always hidden. It also looks for amounts, email addresses, phone numbers, dates of birth and passwords.</p>
-<button>Upload and review</button>
-</form>
-<p class="note">Your text goes into a new vault, which is deleted when the review ends. No AI is connected: after you approve, you see an example answer made from a template.</p>
-{% endif %}
-{% endif %}
-<p class="note">Only a few people can try this at once. Please end with Finish or Reject: if you just leave, your place stays taken until the review expires, after about 30 minutes. Come back to this page for your receipt.</p>
-{% if not employee_id %}<p class="note">Do you work here? <a href="/login">Log in</a></p>{% endif %}
+{% block body_class %} class="landing"{% endblock %}
+{% block page %}
+<header class="nav">
+  <div class="wrap nav-row">
+    <p class="product logo"><span class="mark" aria-hidden="true"></span>Blackglass</p>
+    <p class="nav-note">Runs on sealed Fly.io Sprites</p>
+    {% if employee_id %}<p class="nav-note">Logged in as <strong>{{ employee_id }}</strong></p>{% else %}<a class="nav-link" href="/login">Employee log in</a>{% endif %}
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-text">
+      <p class="eyebrow">Private AI vault for confidential files</p>
+      <h1 id="hero-title">The AI sees only the text you approve</h1>
+      <p class="lead">Blackglass lets people use an AI tool on confidential files. It hides the names, amounts and passwords in a document. You check the result, and the AI gets only the exact text you approve. Then the real names are put back into its answer, where only you can read it.</p>
+
+      {% if stage in ("OPENING", "OPEN") %}
+      <div class="state">
+        <p>Your review is open.</p>
+        <p><a class="button" href="/demo">Return to your review</a></p>
+      </div>
+      {% elif stage == "ENDING" %}
+      <div class="state">
+        <p role="status">Your review is over. Its vault is being deleted, and your receipt will be here in a few seconds.</p>
+      </div>
+      {% else %}
+      {% if stage == "ENDED" %}
+      <div class="state done">
+        <p><strong>Your review is over.</strong> <a href="/receipts/{{ session_id }}">See your receipt</a>, which records what was hidden and approved.</p>
+      </div>
+      {% endif %}
+      <form method="post" action="/demo" class="cta">
+        <button>Try it with a sample contract</button>
+        <span class="note">No sign-up. Everything in the sample is made up.</span>
+      </form>
+      {% endif %}
+    </div>
+
+    <figure class="preview" aria-label="Example: what you have, and what the AI sees">
+      <div class="sheet">
+        <p class="sheet-label">Your contract</p>
+        <p class="doc-line"><span class="real">Acme Corp</span> will pay <span class="real">Northwind Partners</span> <span class="real">$2,000,000</span>.</p>
+        <p class="doc-line">Project lead: <span class="real">John Smith</span>, <span class="real">john.smith@acme.example</span></p>
+      </div>
+      <div class="arrow" aria-hidden="true">sealed vault</div>
+      <div class="sheet masked">
+        <p class="sheet-label">What the AI sees</p>
+        <p class="doc-line"><mark>[COMPANY_1]</mark> will pay <mark>[COMPANY_2]</mark> <mark>[AMOUNT_1]</mark>.</p>
+        <p class="doc-line">Project lead: <mark>[PERSON_1]</mark>, <mark>[EMAIL_1]</mark></p>
+      </div>
+      <figcaption class="note">The real values never leave the vault. They are put back only in the answer you read.</figcaption>
+    </figure>
+  </section>
+
+  <section class="band" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <ol class="steps">
+      <li><span class="step-n">1</span><h3>Fetch</h3><p>Your AI tool asks for a file. Blackglass fetches it from Box and passes it to a new vault.</p></li>
+      <li><span class="step-n">2</span><h3>Hide</h3><p>Inside the vault, fixed rules and a local model hide names, amounts, contacts and passwords.</p></li>
+      <li><span class="step-n">3</span><h3>Approve</h3><p>You read the exact text, edit it if you like, then approve or reject it. Nothing is sent before that.</p></li>
+      <li><span class="step-n">4</span><h3>Restore</h3><p>The AI answers about placeholders. The vault puts the real names back, then is deleted.</p></li>
+    </ol>
+  </section>
+
+  <section class="band" aria-labelledby="why-title">
+    <h2 id="why-title">Why the document stays private</h2>
+    <ul class="cards">
+      <li><h3>One sealed vault per document</h3><p>Each review runs in its own Fly.io Sprite, a separate virtual machine whose internet access is blocked by the host.</p></li>
+      <li><h3>Deleted when you finish</h3><p>The vault and everything in it is destroyed when the review ends, or when it expires.</p></li>
+      <li><h3>Checked inside the vault</h3><p>The clue check uses a small model running inside the vault. No document text goes to an outside service to be checked.</p></li>
+      <li><h3>A receipt for every review</h3><p>Each session leaves a record of what was hidden and what was approved, for you and your company.</p></li>
+    </ul>
+  </section>
+
+  {% if upload_limit and stage not in ("OPENING", "OPEN", "ENDING") %}
+  <section class="band upload" aria-labelledby="upload-title">
+    <div class="upload-intro">
+      <h2 id="upload-title">Or try it with your own text</h2>
+      <p class="warning"><strong>This is a demo. Do not upload real confidential documents.</strong> Use made-up text only.</p>
+      <p class="note">Your text goes into a new vault, which is deleted when the review ends. No AI is connected: after you approve, you see an example answer made from a template.</p>
+    </div>
+    <form method="post" action="/demo/upload" enctype="multipart/form-data" class="upload-form">
+      <label for="document">Plain-text file</label>
+      <input id="document" name="document" type="file" accept=".txt" required aria-describedby="document-note">
+      <p class="note" id="document-note">One .txt file in UTF-8, up to {{ upload_limit }}.</p>
+      <label for="people">People to hide (optional)</label>
+      <textarea id="people" name="people" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+      <label for="companies">Companies to hide (optional)</label>
+      <textarea id="companies" name="companies" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+      <p class="note" id="names-note">One name on each line, up to {{ max_names }} in all. The vault looks for names by itself, but it can miss some, and a listed name is always hidden. It also looks for amounts, email addresses, phone numbers, dates of birth and passwords.</p>
+      <button>Upload and review</button>
+    </form>
+  </section>
+  {% endif %}
+</main>
+
+<footer class="wrap foot">
+  <p class="note">This public demo has no AI connected: the answer was written in advance. Employees connect their own AI tool through the Blackglass connector.</p>
+  <p class="note">Only a few people can try this at once. Please end with Finish or Reject: if you just leave, your place stays taken until the review expires, after about 30 minutes. Come back to this page for your receipt.</p>
+</footer>
 {% endblock %}
