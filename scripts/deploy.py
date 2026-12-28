@@ -4,6 +4,7 @@ Usage: `SPRITES_TOKEN=... python scripts/deploy.py up|down|status`. The token ne
 organization. `up` replaces what an earlier `up` made. See docs/deploy.md.
 """
 
+import hashlib
 import json
 import os
 import secrets
@@ -60,6 +61,8 @@ exec "$@"
 # The longest a deployment can work without a new `up`.
 _TOKEN_SECONDS: Final = 7 * 24 * 60 * 60
 _DELETE_ROUNDS: Final = 60
+# Small enough to upload before the Sprites API times out.
+_PIECE_BYTES: Final = 32 * 1024 * 1024
 _INSTALL: Final = f"""set -eu
 cd {HOME}
 uv venv --quiet --python 3.12 .venv
@@ -147,10 +150,9 @@ class Deployment:
         self._api.create_sprite({"name": TEMPLATE, "labels": [LABEL], "config": config})
         with tempfile.TemporaryDirectory() as folder:
             build("vault", Path(folder))
-            start = Path(folder) / "start.sh"
-            start.write_text(_START)
+            # Run with /bin/sh: an uploaded file is not executable.
+            (Path(folder) / "start.sh").write_text(_START)
             self._install(TEMPLATE, Path(folder))
-        self._api.exec(TEMPLATE, ["chmod", "+x", f"{HOME}/start.sh"])
         if models:
             self._install_models()
         self._api.checkpoint(TEMPLATE, "v1")
@@ -166,17 +168,50 @@ class Deployment:
         """Install both models while the template still has the internet. The clue model is 3 GB."""
         if NAME_MODEL.is_dir():
             print("copying the name model", flush=True)
-            run(
-                *("flyctl", "sprites", "file", "push", "--sprite", TEMPLATE, "--recursive"),
-                *(f"{NAME_MODEL}/", f"{HOME}/name-model/"),
-            )
+            self._push_large(NAME_MODEL, f"{HOME}/name-model")
         else:
             print(f"No name model at {NAME_MODEL}: run `just name-model` for it.", flush=True)
         for script, what in ((INSTALL_LLAMA, "llama.cpp"), (INSTALL_MODEL, "the clue model")):
             print(f"installing {what}", flush=True)
-            result = self._api.exec(TEMPLATE, ["sh", "-c", script], 900)
+            result = self._api.exec(TEMPLATE, ["sh", "-c", script], 600)
             if result.exit_status:
                 raise SystemExit(f"Installing {what} failed: {result.stderr[-1500:]}")
+
+    def _push_large(self, folder: Path, target: str) -> None:
+        """Copy a folder in pieces, because one upload of a few hundred MB times out."""
+        with tempfile.TemporaryDirectory() as pieces:
+            joins: list[str] = []
+            for path in sorted(folder.iterdir()):
+                data = path.read_bytes()
+                digest = hashlib.sha256(data).hexdigest()
+                names: list[str] = []
+                for number, start in enumerate(range(0, len(data), _PIECE_BYTES)):
+                    name = f"{path.name}.{number:04d}"
+                    (Path(pieces) / name).write_bytes(data[start : start + _PIECE_BYTES])
+                    names.append(name)
+                part_list = " ".join(names)
+                joins.append(
+                    f"cat {part_list} > {target}/{path.name} && rm {part_list} && "
+                    f"echo '{digest}  {target}/{path.name}' | sha256sum -c --quiet"
+                )
+            self._api.exec(TEMPLATE, ["mkdir", "-p", f"{target}/.pieces"])
+            for piece in sorted(Path(pieces).iterdir()):
+                run(
+                    "flyctl",
+                    "sprites",
+                    "file",
+                    "push",
+                    "--sprite",
+                    TEMPLATE,
+                    str(piece),
+                    f"{target}/.pieces/",
+                )
+            script = (
+                f"set -eu\ncd {target}/.pieces\n" + "\n".join(joins) + f"\nrmdir {target}/.pieces\n"
+            )
+            result = self._api.exec(TEMPLATE, ["sh", "-c", script], 300)
+            if result.exit_status:
+                raise SystemExit(f"Joining {folder.name} failed: {result.stderr[-1500:]}")
 
     def make_broker(self, box_url: str, box_folder: str) -> str:
         print("building the broker", flush=True)
@@ -197,7 +232,9 @@ class Deployment:
             "BROKER_BOX_API_URL": box_url,
             "BROKER_BOX_FOLDER_ID": box_folder,
             "BROKER_VAULTS_FLY_TOKEN": self._api.narrow_token(broker_token()),
-            "BROKER_VAULTS_SERVICE_ARGV": json.dumps([f"{HOME}/start.sh", *serve("vault")]),
+            "BROKER_VAULTS_SERVICE_ARGV": json.dumps(
+                ["/bin/sh", f"{HOME}/start.sh", *serve("vault")]
+            ),
             "BROKER_DEMO_ENABLED": "true",
             # docs/fly-checks.md: vaults are sealed.
             "BROKER_DEMO_UPLOAD_ENABLED": "true",
