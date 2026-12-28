@@ -57,3 +57,29 @@ def test_one_that_cannot_be_deleted_is_named_and_does_not_save_the_others() -> N
         deployment(standin).down()
 
     assert set(standin.sprites) == {"bg-v-s-1", "bg-other", "mine"}
+
+
+@pytest.fixture
+def no_box_settings(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for name in ("BROKER_BOX_API_URL", "BROKER_BOX_FOLDER_ID", "NO_BOX"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_up_refuses_to_start_a_broker_that_cannot_reach_box(
+    no_box_settings: pytest.MonkeyPatch,
+) -> None:
+    no_box_settings.setenv("BROKER_BOX_API_URL", "http://sprite.internal/v1/gateway/box/c")
+    with pytest.raises(SystemExit, match="BROKER_BOX_FOLDER_ID"):
+        deploy.box_settings()
+
+
+def test_up_takes_the_box_settings(no_box_settings: pytest.MonkeyPatch) -> None:
+    no_box_settings.setenv("BROKER_BOX_API_URL", " http://sprite.internal/v1/gateway/box/c ")
+    no_box_settings.setenv("BROKER_BOX_FOLDER_ID", "42")
+    assert deploy.box_settings() == ("http://sprite.internal/v1/gateway/box/c", "42")
+
+
+def test_a_demo_without_box_must_be_asked_for(no_box_settings: pytest.MonkeyPatch) -> None:
+    no_box_settings.setenv("NO_BOX", "1")
+    assert deploy.box_settings() == ("https://box.invalid", "0")

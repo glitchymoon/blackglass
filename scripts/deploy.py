@@ -286,6 +286,21 @@ def wait_until_up(url: str) -> None:
     raise SystemExit(f"{BROKER} does not answer. See: flyctl sprites logs --sprite {BROKER}")
 
 
+def box_settings() -> tuple[str, str]:
+    """The Box connector's address and folder. Without them only uploads work, so ask for that."""
+    box_url = os.environ.get("BROKER_BOX_API_URL", "").strip()
+    folder = os.environ.get("BROKER_BOX_FOLDER_ID", "").strip()
+    if box_url and folder:
+        return box_url, folder
+    if os.environ.get("NO_BOX") == "1":
+        print("NO_BOX=1: no Box connector. Uploads work, the sample button and MCP fetches do not.")
+        return "https://box.invalid", "0"
+    sys.exit(
+        "Set BROKER_BOX_API_URL and BROKER_BOX_FOLDER_ID first, or the broker starts but cannot"
+        " fetch any document. For a demo with uploads only, set NO_BOX=1. See docs/deploy.md."
+    )
+
+
 def main(action: str) -> None:
     token = os.environ.get("SPRITES_TOKEN")
     if not token:
@@ -296,12 +311,10 @@ def main(action: str) -> None:
         deployment = Deployment(Sprites(http, token, Redactor(), time), time)
         try:
             if action == "up":
+                box_url, folder = box_settings()
                 deployment.down()
                 deployment.make_template(models=os.environ.get("NO_MODELS") != "1")
-                url = deployment.make_broker(
-                    os.environ.get("BROKER_BOX_API_URL") or "https://box.invalid",
-                    os.environ.get("BROKER_BOX_FOLDER_ID") or "0",
-                )
+                url = deployment.make_broker(box_url, folder)
                 wait_until_up(url)
                 print(f"\nThe demo is at {url}\nThe employee's login is in {LOGIN_FILE}")
             elif action == "down":

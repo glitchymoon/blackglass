@@ -8,7 +8,9 @@ employee exactly what the AI will get, and puts the real names back into the AI'
 values never leave the vault, and the vault is deleted when the review ends.
 
 > Built for the Fly.io Hack-mas hackathon. **Demo video:** _link to be added_ · **Live demo:**
-> _deployed only while recording, to stay inside the free plan_
+> turned off to avoid hosting costs (the broker Sprite never sleeps). It was verified end to end on
+> Fly.io on 2026-12-28, Box connector and Claude Code included, and we redeploy it on request in
+> about ten minutes with `scripts/deploy.py up`.
 
 | Built with | Used for |
 | --- | --- |
@@ -57,12 +59,14 @@ sequenceDiagram
 1. **Fetch.** The AI tool asks the broker for a document by description. The broker finds the one
    clear match in the Box folder through the Sprites Box connector, so it never holds a Box key.
 2. **Hide.** The broker forks a new vault from a sealed template and passes it the file. Inside the
-   vault, fixed rules, the company's list of names and a local name model replace every sensitive
-   value with a placeholder such as `[COMPANY_1]` or `[AMOUNT_2]`. A local Qwen model flags clues
-   that identify a client without naming it, like "the only children's hospital in Leeds".
+   vault, fixed rules, the company's list of names and a local name model replace the names,
+   amounts, contacts and passwords they detect with placeholders such as `[COMPANY_1]` or
+   `[AMOUNT_2]`. A local Qwen model flags clues that identify a client without naming it, like "the
+   only children's hospital in Leeds". Detection can miss a value, which is why the next step exists.
 3. **Approve.** The employee opens the vault's review page in their own browser, logged in with a
    one-time ticket. They see exactly what the AI will get, can edit it, and approve or reject it.
-   An output guard refuses an edit that would reveal a hidden value.
+   An output guard refuses an edit that would reveal a hidden value. **The guarantee:** the AI
+   receives exactly the text the employee approved, and nothing before that.
 4. **Restore.** The AI answers about placeholders. The vault puts the real values back, and only
    the employee sees the result. Passwords stay hidden even there.
 5. **Destroy.** Finishing, rejecting or a 35 minute timeout deletes the vault. The broker keeps a
@@ -131,8 +135,8 @@ Vaults are not sealed on your computer, so use made-up files only.
 
 ```sh
 export SPRITES_TOKEN="$(flyctl tokens create sprites --org ORG --name blackglass --expiry 168h)"
-export BROKER_BOX_API_URL=http://sprite.internal/v1/gateway/box/<connection-id>
-export BROKER_BOX_FOLDER_ID=<folder id>
+export BROKER_BOX_API_URL="http://sprite.internal/v1/gateway/box/CONNECTION_ID"
+export BROKER_BOX_FOLDER_ID="FOLDER_ID"
 uv run python scripts/deploy.py up     # template with both models, sealed; then the broker
 uv run python scripts/deploy.py down   # deletes every Sprite it made
 ```

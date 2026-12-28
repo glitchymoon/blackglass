@@ -1,6 +1,6 @@
 """Seams between the parts of the vault, so each part can be built and tested alone."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -12,7 +12,8 @@ class Reason(StrEnum):
     """Every reason the page can show. Fixed phrases, so none can carry document text."""
 
     COMPANY_LIST = "On the company list"
-    FOUND = "Found by the local AI name model"
+    FOUND = "Found automatically"
+    FOUND_BY_MODEL = "Found by the local AI name model"
     SECRET = "Looks like a password or key"  # noqa: S105 - a label, not a credential
     AMOUNT = "Looks like an amount of money"
     EMAIL = "Looks like an email address"
@@ -74,6 +75,8 @@ class NameReport:
     """People and companies, with short forms such as a surname alone. For this document only."""
     used_model: bool
     """False if there is no model, or if it failed or did not finish. Then expect missed names."""
+    by_model: frozenset[str] = field(default=frozenset(), repr=False)
+    """The names only the model found, not the rules, so the page can say which found them."""
 
 
 class NameFinder(Protocol):
@@ -84,9 +87,16 @@ class NameFinder(Protocol):
 
 class Engine(Protocol):
     def mask(
-        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+        self,
+        text: str,
+        terms: Sequence[CompanyTerm],
+        found: Sequence[CompanyTerm] = (),
+        by_model: Collection[str] = (),
     ) -> MaskedDocument:
-        """Hide the company's `terms`, the names `found` in this document, and what rules find."""
+        """Hide the company's `terms`, the names `found` in this document, and what rules find.
+
+        A found name in `by_model` was found by the local model alone, and its reason says so.
+        """
         ...
 
     def find_leaks(

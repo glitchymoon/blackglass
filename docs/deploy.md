@@ -19,8 +19,9 @@ is stopped any other way, open vaults stay until it starts again or you run `dow
 week it can no longer delete vaults either, but still costs money: run `down` with a new token.
 `down` deletes every Sprite of the organization named `bg-broker` or `bg-v-*`.
 
-- **Box:** the sample button needs it, uploads do not. Set `BROKER_BOX_API_URL` (the address of the
-  connector's gateway) and `BROKER_BOX_FOLDER_ID` before `up`. The connector may admit only
+- **Box:** the sample button and MCP fetches need it, uploads do not. Set `BROKER_BOX_API_URL` (the
+  address of the connector's gateway) and `BROKER_BOX_FOLDER_ID` before `up`, which refuses to start
+  without them. For a demo with uploads only, set `NO_BOX=1` instead. The connector may admit only
   `bg-broker`: one that admits a vault is a way out of it.
 - **Models:** `up` installs llama.cpp and Qwen3.5 4B (a 3 GB download) in the template, and copies
   the name model from `~/.cache/blackglass/name-model` (run `just name-model` first, or set

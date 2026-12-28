@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -79,7 +79,11 @@ class DemoEngine:
     """Knows the demo contract only."""
 
     def mask(
-        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+        self,
+        text: str,
+        terms: Sequence[CompanyTerm],
+        found: Sequence[CompanyTerm] = (),
+        by_model: Collection[str] = (),
     ) -> MaskedDocument:
         assert found == FOUND
         assert text == samples.read("contract.txt"), "use the demo contract"
@@ -128,10 +132,14 @@ class HookedEngine(DemoEngine):
         self.before.get(method, lambda: None)()
 
     def mask(
-        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+        self,
+        text: str,
+        terms: Sequence[CompanyTerm],
+        found: Sequence[CompanyTerm] = (),
+        by_model: Collection[str] = (),
     ) -> MaskedDocument:
         self._run_hook("mask")
-        return super().mask(text, terms, found)
+        return super().mask(text, terms, found, by_model)
 
     def find_leaks(
         self, text: str, masked: MaskedDocument, terms: Sequence[CompanyTerm]

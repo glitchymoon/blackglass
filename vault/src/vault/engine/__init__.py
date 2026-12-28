@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import replace
 from itertools import chain
 
@@ -12,6 +12,8 @@ from vault.engine._normalization import VisibleText, WithoutMarkdown
 from vault.engine._patterns import personal_data, secrets
 from vault.interfaces import Finding, Leak, MaskedDocument, Reason, RestoredAnswer
 
+# Names a finder found, as opposed to names on the company's list.
+_FOUND = frozenset({Reason.FOUND, Reason.FOUND_BY_MODEL})
 # A short answer can repeat one long value. Past this length, placeholders stay as they are.
 _MAX_RESTORED = 10_000_000
 _PLACEHOLDER_LIKE = re.compile(
@@ -50,7 +52,11 @@ def _birth_dates(text: str) -> Iterator[Match]:
 
 class MaskingEngine:
     def mask(
-        self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
+        self,
+        text: str,
+        terms: Sequence[CompanyTerm],
+        found: Sequence[CompanyTerm] = (),
+        by_model: Collection[str] = (),
     ) -> MaskedDocument:
         visible = VisibleText(text)
         placeholders = Placeholders(visible.text)
@@ -58,7 +64,8 @@ class MaskingEngine:
         for term in terms:
             literals.add(term.value, term.kind, Reason.COMPANY_LIST)
         for name in found:
-            literals.add(name.value, name.kind, Reason.FOUND, found=True)
+            reason = Reason.FOUND_BY_MODEL if name.value in by_model else Reason.FOUND
+            literals.add(name.value, name.kind, reason, found=True)
         # A password detected at its label is also sensitive at unlabelled occurrences.
         labelled = secrets(plain_letters(visible.text))
         secret_matches = select(visible.text, placeholders, labelled)
@@ -102,7 +109,7 @@ class MaskingEngine:
                 value.original,
                 value.kind,
                 Reason.HIDDEN_BEFORE,
-                found=value.reason == Reason.FOUND,
+                found=value.reason in _FOUND,
             )
         for name in masked.found:
             literals.add(name.value, name.kind, Reason.FOUND, found=True)
