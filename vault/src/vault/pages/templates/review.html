@@ -13,6 +13,10 @@
     <dd>{{ task }}</dd>
   </dl>
 
+  {% if used_model or names_used_model %}
+  <p class="ai-badge" role="note"><strong>Local AI checked this document inside this vault.</strong> {% if names_used_model %}GLiNER looked for names{% endif %}{% if names_used_model and used_model %} and {% endif %}{% if used_model %}Qwen3.5 4B looked for clues that could identify someone{% endif %}. No outside AI service was sent the text to check it.</p>
+  {% endif %}
+
   {% if problem %}
   <section class="alert" role="alert" aria-labelledby="problem-title">
     <h2 id="problem-title">Not approved. Nothing was sent.</h2>
@@ -57,7 +61,7 @@
       </div>
       <ul class="legend">
         <li><mark class="hidden">[Hidden value]</mark></li>
-        <li><mark class="clue">Possible clue</mark></li>
+        <li><mark class="clue">Clue flagged by local AI</mark></li>
         {% if leaks %}<li><mark class="leak">Would leak</mark></li>{% endif %}
       </ul>
       {{ limit_note(all_marked) }}
@@ -101,13 +105,13 @@
       {% if (leaks or problem) and not clues %}
       <p>Clues are not checked again on edited text.</p>
       {% else %}
-      <p class="note">{% if used_model %}Checked by the local model inside this vault.{% else %}The local model did not answer, so fixed rules checked the text.{% endif %} Clues are advice. They do not block approval.</p>
+      <p class="note">{% if used_model %}Checked by Qwen3.5 4B, an AI model running inside this sealed vault.{% else %}The local model did not answer, so fixed rules checked the text.{% endif %} Clues are advice. They do not block approval.</p>
       {% if clues %}
       <ul class="found">
         {% for quote, reason in clues %}
         <li>
           {% if quote %}<q>{{ quote }}</q>{% else %}<span>A part whose position could not be shown</span>{% endif %}
-          <span class="why">{{ reason }}. Found by {% if used_model %}the local model{% else %}fixed rules{% endif %}.</span>
+          <span class="why">{{ reason }}. Found by {% if used_model %}the local AI model{% else %}fixed rules{% endif %}.</span>
         </li>
         {% endfor %}
       </ul>

@@ -35,7 +35,7 @@
       {% endif %}
       <form method="post" action="/demo" class="cta">
         <button>Try it with a sample contract</button>
-        <span class="note">No sign-up. Everything in the sample is made up.</span>
+        <span class="note">No sign-up. The contract comes from Box into a new sealed vault, and everything in it is made up.</span>
       </form>
       {% endif %}
     </div>
@@ -55,6 +55,28 @@
       <figcaption class="note">The real values never leave the vault. They are put back only in the answer you read.</figcaption>
     </figure>
   </section>
+
+  {% if upload_limit and stage not in ("OPENING", "OPEN", "ENDING") %}
+  <section class="band upload" aria-labelledby="upload-title">
+    <div class="upload-intro">
+      <h2 id="upload-title">Or try it with your own text</h2>
+      <p>Upload any made-up document as a .txt file, and see what the vault hides.</p>
+      <p class="warning"><strong>This is a demo. Do not upload real confidential documents.</strong> Use made-up text only.</p>
+      <p class="note">Your text goes into a new vault, which is deleted when the review ends. No AI is connected: after you approve, you see an example answer made from a template.</p>
+    </div>
+    <form method="post" action="/demo/upload" enctype="multipart/form-data" class="upload-form">
+      <label for="document">Plain-text file</label>
+      <input id="document" name="document" type="file" accept=".txt" required aria-describedby="document-note">
+      <p class="note" id="document-note">One .txt file in UTF-8, up to {{ upload_limit }}.</p>
+      <label for="people">People to hide (optional)</label>
+      <textarea id="people" name="people" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+      <label for="companies">Companies to hide (optional)</label>
+      <textarea id="companies" name="companies" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
+      <p class="note" id="names-note">One name on each line, up to {{ max_names }} in all. The vault looks for names by itself, but it can miss some, and a listed name is always hidden. It also looks for amounts, email addresses, phone numbers, dates of birth and passwords.</p>
+      <button>Upload and review</button>
+    </form>
+  </section>
+  {% endif %}
 
   <section class="band" aria-labelledby="how-title">
     <h2 id="how-title">How it works</h2>
@@ -76,26 +98,6 @@
     </ul>
   </section>
 
-  {% if upload_limit and stage not in ("OPENING", "OPEN", "ENDING") %}
-  <section class="band upload" aria-labelledby="upload-title">
-    <div class="upload-intro">
-      <h2 id="upload-title">Or try it with your own text</h2>
-      <p class="warning"><strong>This is a demo. Do not upload real confidential documents.</strong> Use made-up text only.</p>
-      <p class="note">Your text goes into a new vault, which is deleted when the review ends. No AI is connected: after you approve, you see an example answer made from a template.</p>
-    </div>
-    <form method="post" action="/demo/upload" enctype="multipart/form-data" class="upload-form">
-      <label for="document">Plain-text file</label>
-      <input id="document" name="document" type="file" accept=".txt" required aria-describedby="document-note">
-      <p class="note" id="document-note">One .txt file in UTF-8, up to {{ upload_limit }}.</p>
-      <label for="people">People to hide (optional)</label>
-      <textarea id="people" name="people" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
-      <label for="companies">Companies to hide (optional)</label>
-      <textarea id="companies" name="companies" rows="2" autocomplete="off" aria-describedby="names-note"></textarea>
-      <p class="note" id="names-note">One name on each line, up to {{ max_names }} in all. The vault looks for names by itself, but it can miss some, and a listed name is always hidden. It also looks for amounts, email addresses, phone numbers, dates of birth and passwords.</p>
-      <button>Upload and review</button>
-    </form>
-  </section>
-  {% endif %}
 </main>
 
 <footer class="wrap foot">

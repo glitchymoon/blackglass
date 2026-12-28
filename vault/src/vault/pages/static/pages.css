@@ -394,3 +394,12 @@ q {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Says which local models checked the document. */
+.ai-badge {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--hidden-line);
+  border-radius: 0.5rem;
+  background: var(--hidden-fill);
+}

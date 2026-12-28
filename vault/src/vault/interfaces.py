@@ -12,7 +12,7 @@ class Reason(StrEnum):
     """Every reason the page can show. Fixed phrases, so none can carry document text."""
 
     COMPANY_LIST = "On the company list"
-    FOUND = "Found automatically"
+    FOUND = "Found by the local AI name model"
     SECRET = "Looks like a password or key"  # noqa: S105 - a label, not a credential
     AMOUNT = "Looks like an amount of money"
     EMAIL = "Looks like an email address"

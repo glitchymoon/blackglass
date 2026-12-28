@@ -383,7 +383,10 @@ def test_a_span_that_does_not_fit_marks_and_quotes_nothing(span: tuple[int, int]
     html = review_page("start and end", clues=[Finding(*span, Reason.UNUSUAL_DETAIL)])
 
     assert Document(html).all("q") == []
-    assert [e.text for e in Document(html).all("mark")] == ["[Hidden value]", "Possible clue"]
+    assert [e.text for e in Document(html).all("mark")] == [
+        "[Hidden value]",
+        "Clue flagged by local AI",
+    ]
 
 
 def test_too_many_highlights_are_cut_with_a_notice_but_no_text_is() -> None:
@@ -410,7 +413,10 @@ def test_each_placeholder_shows_what_it_stands_for_and_why() -> None:
 
 @pytest.mark.parametrize(
     ("used_model", "source", "other"),
-    [(True, "the local model", "fixed rules"), (False, "fixed rules", "Found by the local model")],
+    [
+        (True, "the local AI model", "fixed rules"),
+        (False, "fixed rules", "Found by the local AI model"),
+    ],
 )
 def test_clues_say_who_found_them(used_model: bool, source: str, other: str) -> None:
     html = review_page("only one", clues=[Finding(0, 8, Reason.ONLY_ONE)], used_model=used_model)
