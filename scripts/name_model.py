@@ -39,6 +39,8 @@ from onnxruntime.quantization import (
 # Apache-2.0. The revision fixes every byte of the download.
 MODEL: Final = "gliner-community/gliner_small-v2.5"
 REVISION: Final = "f227d3cd637bd4e6757ae143935316d062393341"
+# GLiNER reads its encoder's settings from this model. Only its small JSON files are needed.
+ENCODER: Final = "microsoft/deberta-v3-small"
 
 
 def main() -> None:
@@ -53,6 +55,8 @@ def main() -> None:
             local_dir=Path(folder) / "source",
             allow_patterns=["*.json", "spm.model", "pytorch_model.bin"],
         )
+        # Into the shared cache, where loading looks for it. Without it a new computer fails.
+        snapshot_download(ENCODER, allow_patterns=["*.json"])
         model = GLiNER.from_pretrained(source, local_files_only=True)
         model.export_to_onnx(Path(folder) / "full")
         finished = Path(folder) / "finished"
