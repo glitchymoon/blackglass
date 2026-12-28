@@ -247,6 +247,28 @@ def test_the_reason_says_it_was_found() -> None:
     assert masked.hidden["[PERSON_1]"].reason == Reason.FOUND
 
 
+def test_only_a_name_the_model_alone_found_is_credited_to_the_model() -> None:
+    masked = MaskingEngine().mask("Ask Priya and Ms Osei", (), found("Priya", "Osei"), {"Priya"})
+    assert masked.hidden["[PERSON_1]"].reason == Reason.FOUND_BY_MODEL
+    assert masked.hidden["[PERSON_2]"].reason == Reason.FOUND
+
+
+def test_names_the_rules_find_are_never_credited_to_the_model() -> None:
+    report = LocalNameFinder(NameSettings()).find_names("Ms Osei signed.")
+    assert {name.value for name in report.names} == {"Osei"}
+    assert report.by_model == frozenset()
+    masked = MaskingEngine().mask("Ms Osei signed.", (), report.names, report.by_model)
+    assert masked.hidden["[PERSON_1]"].reason == Reason.FOUND
+
+
+def test_a_name_the_model_found_is_still_treated_as_a_guess() -> None:
+    engine = MaskingEngine()
+    assert engine.mask("ask will", (), found("will"), {"will"}).text == "ask [PERSON_1]"
+    masked = engine.mask("Ask Priya.", (), found("Priya"), {"Priya"})
+    [leak] = engine.find_leaks("ask priya", masked, ())
+    assert leak.reason == Reason.HIDDEN_BEFORE
+
+
 _NAMES = ("Priya Raman", "Priya", "Raman", "O\u2019Dea", "Jos\u00e9", "Wi\u015bniewska", "Al-Amin")
 _NOISE = (
     *("the", "will", "pays", "$1,200", "a@b.example", "\n", "\t", "**", "_", ".", ",", "(", ")"),

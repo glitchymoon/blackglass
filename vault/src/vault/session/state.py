@@ -231,7 +231,7 @@ class Session:
     def _mask(self, document: Preparing) -> tuple[MaskedDocument, NameReport]:
         text = readable(document.original)
         report = self._name_finder.find_names(text)
-        masked = self._engine.mask(text, document.terms, report.names)
+        masked = self._engine.mask(text, document.terms, report.names, report.by_model)
         # The approval form sends the text back with CRLF line endings, also for a lone CR.
         added = sum(masked.text.count(c) for c in "\r\n") - 2 * masked.text.count("\r\n")
         if len(masked.text.encode()) + added > MAX_BODY_BYTES - _FORM_BYTES:

@@ -53,7 +53,8 @@ class LocalNameFinder:
     def find_names(self, text: str) -> NameReport:
         # Only names are returned, not places. In one piece, an accent cannot be cut off its letter.
         text = normalize("NFC", text)
-        found = _read(text, find_by_rules(text))
+        by_rules = _read(text, find_by_rules(text))
+        found = set(by_rules)
         complete = False
         try:
             if self._settings.model_folder is not None:
@@ -71,7 +72,8 @@ class LocalNameFinder:
             complete = False
         # A fixed order, so that the same document always gives the same placeholders.
         terms = [CompanyTerm(value=name.value, kind=name.kind) for name in sorted(found)]
-        return NameReport(terms, complete)
+        by_model = frozenset(name.value for name in found - by_rules)
+        return NameReport(terms, complete, by_model)
 
 
 def _read(text: str, found: Iterable[Found]) -> set[Name]:
