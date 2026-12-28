@@ -36,12 +36,12 @@ sequenceDiagram
     actor E as Employee
     participant AI as AI tool (Claude Code)
     participant B as Broker Sprite
-    participant Box as Box (via Sprites connector)
+    participant BX as Box (via Sprites connector)
     participant V as Vault Sprite (sealed, one per document)
 
     E->>AI: "List the risks in the Acme contract"
     AI->>B: MCP request_document(description, task)
-    B->>Box: find and fetch the file (connector holds the key)
+    B->>BX: find and fetch the file (connector holds the key)
     B->>V: fork the sealed template, send the document
     Note over V: hide values with rules + local models<br/>flag clues with Qwen3.5 4B, all offline
     B-->>AI: session ID and approval link (no text)
