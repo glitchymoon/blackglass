@@ -12,7 +12,6 @@ approved. This is a hackathon prototype that has not been deployed or connected 
 | `contracts/` | The only code both import: the API contract. |
 | `docs/contract.md` | API rules, status flow, and who owns which files. Read it first. |
 | `demo/` | The made-up sample all tests use. |
-| `policies/` | Empty for now. |
 | `scripts/` | Dev server, worktree cleanup, push guard. |
 | `tests/` | All tests, one folder per package. `tests/fakes/` stands in for either side. |
 
