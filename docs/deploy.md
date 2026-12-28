@@ -22,7 +22,10 @@ week it can no longer delete vaults either, but still costs money: run `down` wi
 - **Box:** the sample button needs it, uploads do not. Set `BROKER_BOX_API_URL` (the address of the
   connector's gateway) and `BROKER_BOX_FOLDER_ID` before `up`. The connector may admit only
   `bg-broker`: one that admits a vault is a way out of it.
-- **The clue model is not installed.** The vault says that it used fixed rules instead.
+- **Models:** `up` installs llama.cpp and Qwen3.5 4B (a 3 GB download) in the template, and copies
+  the name model from `~/.cache/blackglass/name-model` (run `just name-model` first, or set
+  `NAME_MODEL_FOLDER`). Each vault starts the clue model and waits up to 50 seconds for it to load
+  before it opens. `NO_MODELS=1` skips both, and vaults then use fixed rules.
 - **What is allowed in:** browsers reach vaults through the one service grant `vault-public`. The
   broker's own token works only on Sprites named `bg-v-*`. Whoever steals it could still delete the
   template or start a Sprite that is not sealed.

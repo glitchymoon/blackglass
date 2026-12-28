@@ -258,8 +258,8 @@ def test_readiness_has_a_deadline() -> None:
         h.fly.never_ready = True
         with pytest.raises(VaultLifecycleError):
             await h.manager.create(SID)
-        assert h.clock.elapsed == 30
-        assert h.fly.calls.count("ready") == 30
+        assert h.clock.elapsed == 75
+        assert h.fly.calls.count("ready") == 75
         assert not h.fly.records
 
     asyncio.run(scenario())
