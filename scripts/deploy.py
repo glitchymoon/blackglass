@@ -20,6 +20,7 @@ from broker.login.employees import Employee
 from broker.login.hashing import hash_password, hash_token
 from fly.api import ApiError, Clock, Json, Redactor, Sprites
 from fly.bench import DENY_ALL, denies_all
+from fly.checks import INSTALL_LLAMA, INSTALL_MODEL, LLAMA_BUILD, MODEL_FILE
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 BROKER: Final = "bg-broker"
@@ -32,6 +33,30 @@ HOME: Final = "/home/sprite/app"
 PORT: Final = "8080"
 EMPLOYEE: Final = "employee-1"
 LOGIN_FILE: Final = Path.home() / ".config" / "blackglass" / "demo-login.txt"
+# Made by `just name-model`. Without it, vaults look for names with rules only.
+NAME_MODEL: Final = Path(
+    os.environ.get("NAME_MODEL_FOLDER") or Path.home() / ".cache" / "blackglass" / "name-model"
+)
+# The vault listens on PORT, so the clue model takes the next one.
+CLUE_PORT: Final = "8081"
+SPRITE_HOME: Final = "/home/sprite"
+# Starts the clue model, then the vault. The model loads while the employee reads the review page.
+_START: Final = f"""#!/bin/sh
+set -eu
+cd {SPRITE_HOME}
+if [ -f {MODEL_FILE} ]; then
+  ./llama-{LLAMA_BUILD}/llama-server --model {MODEL_FILE} --host 127.0.0.1 --port {CLUE_PORT} \\
+    -c 8192 >/dev/null 2>&1 &
+  # Up to 50 seconds, so that the first clue check can use it. Then the vault starts anyway.
+  for _ in $(seq 50); do
+    curl -fs http://127.0.0.1:{CLUE_PORT}/health >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+export VAULT_CLUE_PORT={CLUE_PORT}
+if [ -d {HOME}/name-model ]; then export VAULT_NAMES_MODEL_FOLDER={HOME}/name-model; fi
+exec "$@"
+"""
 # The longest a deployment can work without a new `up`.
 _TOKEN_SECONDS: Final = 7 * 24 * 60 * 60
 _DELETE_ROUNDS: Final = 60
@@ -114,13 +139,20 @@ class Deployment:
         if result.exit_status:
             raise SystemExit(f"Installing on {name} failed: {result.stderr[-1500:]}")
 
-    def make_template(self) -> None:
+    def make_template(self, *, models: bool) -> None:
         print("building the vault template", flush=True)
-        config = {"idle_timeout_ms": 40 * 60 * 1000, "max_cpus": 2, "max_ram_gb": 2}
+        # The clue model needs about 3 GB of memory while it runs.
+        ram = 6 if models else 2
+        config = {"idle_timeout_ms": 40 * 60 * 1000, "max_cpus": 4, "max_ram_gb": ram}
         self._api.create_sprite({"name": TEMPLATE, "labels": [LABEL], "config": config})
         with tempfile.TemporaryDirectory() as folder:
             build("vault", Path(folder))
+            start = Path(folder) / "start.sh"
+            start.write_text(_START)
             self._install(TEMPLATE, Path(folder))
+        self._api.exec(TEMPLATE, ["chmod", "+x", f"{HOME}/start.sh"])
+        if models:
+            self._install_models()
         self._api.checkpoint(TEMPLATE, "v1")
         # After the install, which needs the internet. Every copy gets these rules.
         self._api.set_rules(TEMPLATE, DENY_ALL)
@@ -129,6 +161,22 @@ class Deployment:
         self._api.stop(TEMPLATE)
         # Lets browsers open vaults. Nothing may ever have a vault as its source.
         self._api.create_grant(GRANT, SERVICE, "sprite_public_internet", LABEL)
+
+    def _install_models(self) -> None:
+        """Install both models while the template still has the internet. The clue model is 3 GB."""
+        if NAME_MODEL.is_dir():
+            print("copying the name model", flush=True)
+            run(
+                *("flyctl", "sprites", "file", "push", "--sprite", TEMPLATE, "--recursive"),
+                *(f"{NAME_MODEL}/", f"{HOME}/name-model/"),
+            )
+        else:
+            print(f"No name model at {NAME_MODEL}: run `just name-model` for it.", flush=True)
+        for script, what in ((INSTALL_LLAMA, "llama.cpp"), (INSTALL_MODEL, "the clue model")):
+            print(f"installing {what}", flush=True)
+            result = self._api.exec(TEMPLATE, ["sh", "-c", script], 900)
+            if result.exit_status:
+                raise SystemExit(f"Installing {what} failed: {result.stderr[-1500:]}")
 
     def make_broker(self, box_url: str, box_folder: str) -> str:
         print("building the broker", flush=True)
@@ -149,7 +197,7 @@ class Deployment:
             "BROKER_BOX_API_URL": box_url,
             "BROKER_BOX_FOLDER_ID": box_folder,
             "BROKER_VAULTS_FLY_TOKEN": self._api.narrow_token(broker_token()),
-            "BROKER_VAULTS_SERVICE_ARGV": json.dumps(serve("vault")),
+            "BROKER_VAULTS_SERVICE_ARGV": json.dumps([f"{HOME}/start.sh", *serve("vault")]),
             "BROKER_DEMO_ENABLED": "true",
             # docs/fly-checks.md: vaults are sealed.
             "BROKER_DEMO_UPLOAD_ENABLED": "true",
@@ -203,12 +251,14 @@ def main(action: str) -> None:
     token = os.environ.get("SPRITES_TOKEN")
     if not token:
         sys.exit("Set SPRITES_TOKEN first. See docs/deploy.md.")
+    # flyctl reads this one.
+    os.environ["SPRITE_TOKEN"] = token
     with httpx2.Client() as http:
         deployment = Deployment(Sprites(http, token, Redactor(), time), time)
         try:
             if action == "up":
                 deployment.down()
-                deployment.make_template()
+                deployment.make_template(models=os.environ.get("NO_MODELS") != "1")
                 url = deployment.make_broker(
                     os.environ.get("BROKER_BOX_API_URL") or "https://box.invalid",
                     os.environ.get("BROKER_BOX_FOLDER_ID") or "0",

@@ -20,8 +20,9 @@ _LOG = logging.getLogger(__name__)
 _SWEEP_INTERVAL: Final = 3.0
 _FINAL_GRACE: Final = 10.0
 _MAX_AGE: Final = 35 * 60
-_CREATE_TIMEOUT: Final = 60.0
-_READY_TIMEOUT: Final = 30.0
+_CREATE_TIMEOUT: Final = 100.0
+# A vault waits up to 50 seconds for its clue model to load before it answers.
+_READY_TIMEOUT: Final = 75.0
 _CLEANUP_TIMEOUT: Final = 60.0
 _SESSION_TIMEOUT: Final = 2.0
 _INVENTORY_TIMEOUT: Final = 12.0
