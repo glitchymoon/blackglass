@@ -17,6 +17,7 @@ class Reason(StrEnum):
     AMOUNT = "Looks like an amount of money"
     EMAIL = "Looks like an email address"
     PHONE = "Looks like a phone number"
+    BIRTHDATE = "Looks like a date of birth"
     HIDDEN_BEFORE = "Was hidden earlier in this document"
     ONLY_ONE = "Says this is the only one of its kind"
     UNUSUAL_DETAIL = "An unusual detail that could identify someone"

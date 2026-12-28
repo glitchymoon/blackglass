@@ -4,6 +4,7 @@ from dataclasses import replace
 from itertools import chain
 
 from contracts import PLACEHOLDER_PATTERN, CompanyTerm, ValueKind
+from vault.engine._birth_dates import birth_dates
 from vault.engine._literals import Literals, plain_letters
 from vault.engine._mask import cover_leaks, cover_remainder, render
 from vault.engine._matches import Match, Placeholders, select
@@ -39,6 +40,14 @@ def _other_values(text: str, literals: Literals) -> Iterator[Match]:
             yield Match(*plain.span(match.start, match.end), match.kind, match.reason)
 
 
+def _birth_dates(text: str) -> Iterator[Match]:
+    yield from birth_dates(text)
+    plain = WithoutMarkdown(text)
+    if plain.changed:
+        for match in birth_dates(plain.text):
+            yield Match(*plain.span(match.start, match.end), match.kind, match.reason)
+
+
 class MaskingEngine:
     def mask(
         self, text: str, terms: Sequence[CompanyTerm], found: Sequence[CompanyTerm] = ()
@@ -61,6 +70,8 @@ class MaskingEngine:
             chain(
                 secret_matches,
                 literals.secrets(visible.text),
+                # Before phone numbers: "12 09 1958" could be either, and the first one counts.
+                _birth_dates(visible.text),
                 _other_values(visible.text, literals),
             ),
         )

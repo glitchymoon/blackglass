@@ -35,6 +35,7 @@ _KIND_NAMES: Final = {
     ValueKind.AMOUNT: "Amount",
     ValueKind.EMAIL: "Email address",
     ValueKind.PHONE: "Phone number",
+    ValueKind.BIRTHDATE: "Date of birth",
 }
 _STARTS_PER_ADDRESS: Final = 5
 _POLL_SECONDS: Final = 2.0

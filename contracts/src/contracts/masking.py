@@ -15,6 +15,7 @@ class ValueKind(StrEnum):
     AMOUNT = "AMOUNT"
     EMAIL = "EMAIL"
     PHONE = "PHONE"
+    BIRTHDATE = "BIRTHDATE"
     SECRET = "SECRET"  # noqa: S105 - a label, not a credential
 
 
