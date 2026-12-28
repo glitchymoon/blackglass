@@ -7,10 +7,12 @@
 <link rel="stylesheet" href="/login/assets/page.css">
 {% block head %}{% endblock %}
 </head>
-<body>
+<body{% block body_class %}{% endblock %}>
+{% block page %}
 <main>
 <p class="product">Blackglass</p>
 {% block content %}{% endblock %}
 </main>
+{% endblock %}
 </body>
 </html>
