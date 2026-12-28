@@ -242,8 +242,10 @@ class Deployment:
         }
         with tempfile.TemporaryDirectory() as folder:
             build("broker", Path(folder))
-            for name in ("company_terms.json", "answer.txt"):
-                (Path(folder) / name).write_bytes((ROOT / "demo" / name).read_bytes())
+            # John Smith is left off the public list, so the name model must find him itself.
+            terms = (ROOT / "demo" / "company_terms_public.json").read_bytes()
+            (Path(folder) / "company_terms.json").write_bytes(terms)
+            (Path(folder) / "answer.txt").write_bytes((ROOT / "demo" / "answer.txt").read_bytes())
             self._install(BROKER, Path(folder))
         process = {"argv": serve("broker"), "env": settings}
         endpoint = {"port": int(PORT), "protocol": "http"}

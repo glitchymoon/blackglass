@@ -22,9 +22,15 @@ from contracts import PLACEHOLDER_PATTERN, SessionStatus, ValueKind
 logger = logging.getLogger(__name__)
 
 TASK: Final = "List the main risks in this contract."
-LABEL: Final = "Example answer, written in advance for this sample. No AI was used."
+LABEL: Final = (
+    "DEMO ANSWER, written in advance: no AI is connected to this public page. In the real "
+    "product your own AI tool writes it from the approved text, and the vault puts the names back."
+)
 UPLOAD_TASK: Final = "List some of the names and amounts in this document."
-UPLOAD_LABEL: Final = "Example answer, made from a fixed template. No AI was used."
+UPLOAD_LABEL: Final = (
+    "DEMO ANSWER, made from a fixed template: no AI is connected to this public page. In the "
+    "real product your own AI tool writes it from the approved text."
+)
 _MAX_EXAMPLES: Final = 5
 # The vault's own are far shorter, but a document can hold one with any number of digits.
 _MAX_PLACEHOLDER_LENGTH: Final = 20
