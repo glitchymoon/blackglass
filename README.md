@@ -1,16 +1,19 @@
 # Blackglass
 
-**Use any AI tool on confidential files. The AI sees only the text you approve.**
+**Review what an MCP-compatible AI tool receives from a confidential file.**
 
 Blackglass opens each document in its own sealed [Fly.io Sprite](https://fly.io/sprites), with
-internet access blocked by the host. It hides names, amounts, contacts and passwords there, shows the
-employee exactly what the AI will get, and puts the real names back into the AI's answer. The real
-values never leave the vault, and the vault is deleted when the review ends.
+internet access blocked by the host. The vault masks detected sensitive values and flags clues that
+could identify someone. The employee can edit the masked text, for example to make a flagged detail
+more general. The AI tool receives exactly what the employee approves. The vault restores names and
+other eligible values in the employee’s answer and is deleted when the review ends.
 
-> Built for the Fly.io Hack-mas hackathon. **Demo video:** _link to be added_ · **Live demo:**
-> turned off to avoid hosting costs (the broker Sprite never sleeps). It was verified end to end on
-> Fly.io on 2026-12-28, Box connector and Claude Code included, and we redeploy it on request in
-> about ten minutes with `scripts/deploy.py up`.
+> Built for the Fly.io Hack-mas hackathon.
+> [Try the live demo](https://bg-broker-canxm.sprites.app) ·
+> [Watch the recording](https://drive.google.com/file/d/1iFUUkj8rdERBcHPLPMd2xODjODb__h0Y/view?usp=drive_link) ·
+> [Read the announcement on X](https://x.com/okgopika/status/2137829549953929284).
+> Use made-up files in the live demo. The recording shows the full Box and Claude Code workflow
+> on Fly.io and is available if the live demo reaches its spending limit.
 
 | Built with | Used for |
 | --- | --- |
@@ -48,7 +51,7 @@ sequenceDiagram
     Note over V: hide values with rules + local models<br/>flag clues with Qwen3.5 4B, all offline
     B-->>AI: session ID and approval link (no text)
     E->>V: open the link, read and edit the exact text, approve
-    AI->>B: get_approved_context → the approved, masked text only
+    AI->>B: get_approved_context → the approved text, including edits
     AI->>B: submit_answer(answer about [COMPANY_1], [AMOUNT_1]…)
     B->>V: answer
     Note over V: put the real names back
@@ -64,9 +67,10 @@ sequenceDiagram
    `[AMOUNT_2]`. A local Qwen model flags clues that identify a client without naming it, like "the
    only children's hospital in Leeds". Detection can miss a value, which is why the next step exists.
 3. **Approve.** The employee opens the vault's review page in their own browser, logged in with a
-   one-time ticket. They see exactly what the AI will get, can edit it, and approve or reject it.
-   An output guard refuses an edit that would reveal a hidden value. **The guarantee:** the AI
-   receives exactly the text the employee approved, and nothing before that.
+   one-time ticket. They can review the flagged clues and edit the text before approving or rejecting
+   it. Clues are advisory. An output guard refuses an edit that would reveal a detected hidden value.
+   The AI receives exactly the text the employee approves, including their edits and any sensitive
+   content still visible at approval.
 4. **Restore.** The AI answers about placeholders. The vault puts the real values back, and only
    the employee sees the result. Passwords stay hidden even there.
 5. **Destroy.** Finishing, rejecting or a 35 minute timeout deletes the vault. The broker keeps a
@@ -77,11 +81,11 @@ sequenceDiagram
 - **Isolation by the platform, not by promises.** Each vault is a separate Firecracker microVM
   with a `deny *` egress policy. Copies of the template inherit the policy at fork time, and the
   vault cannot remove it. We checked this on Fly.io: no request and no DNS query got out.
-- **The broker never reads the document.** It moves bytes from Box to a vault. Masking, review and
-  restoring all happen inside the vault.
-- **The AI tool gets placeholders only.** No MCP tool ever returns original or restored text, a
-  vault address, a token or a ticket.
-- **No outside model sees the document.** Both models run inside the sealed vault, offline.
+- **The broker forwards Box files as bytes.** Masking, review and restoration happen inside the vault.
+- **The AI tool receives the approved text.** It includes ordinary document text and placeholders
+  for detected sensitive values. The original document and restored answer are available in the
+  employee’s vault session.
+- **Detection runs offline.** Both detection models run inside the sealed vault.
 - **Narrow credentials.** The broker's Sprites token can only fork the template and manage Sprites
   named `bg-v-*`. The Box connector admits only the broker. Every vault gets its own random token.
 - **Built-in proof.** The review page has a "Test isolation" button: the vault tries to reach the
@@ -117,12 +121,13 @@ just demo         # the whole flow, with stand-ins for Box and Fly.io
 
 `just demo` prints two ways in:
 
-- **The demo page**, at `http://localhost:21200`. No login or AI tool needed: try the made-up
-  contract or upload your own text. The answer there is written in advance.
+- **The demo page**, at the localhost URL printed by `just demo`. Try the made-up contract or
+  upload your own text. The page uses a prepared answer and requires no login or AI tool.
 - **Your own AI tool**, the real flow. For Claude Code:
 
   ```sh
-  claude mcp add --transport http blackglass http://localhost:21200/mcp \
+  DEMO_URL="http://localhost:PORT" # Replace with the URL printed by just demo
+  claude mcp add --transport http blackglass "$DEMO_URL/mcp" \
     --header "Authorization: Bearer <token printed by just demo>"
   ```
 
