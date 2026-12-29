@@ -1,16 +1,18 @@
 # Blackglass
 
-**Use any AI tool on confidential files. The AI sees only the text you approve.**
+**Review what an MCP-compatible AI tool receives from a confidential file.**
 
 Blackglass opens each document in its own sealed [Fly.io Sprite](https://fly.io/sprites), with
-internet access blocked by the host. It hides names, amounts, contacts and passwords there, shows the
-employee exactly what the AI will get, and puts the real names back into the AI's answer. The real
-values never leave the vault, and the vault is deleted when the review ends.
+internet access blocked by the host. It masks detected sensitive values and lets the employee review
+and edit the text before sharing it. The AI tool receives exactly the approved text. The vault
+restores names and other eligible values in the employee’s copy of the answer and is deleted when
+the review ends.
 
-> Built for the Fly.io Hack-mas hackathon. **Demo video:** _link to be added_ · **Live demo:**
-> turned off to avoid hosting costs (the broker Sprite never sleeps). It was verified end to end on
-> Fly.io on 2026-12-28, Box connector and Claude Code included, and we redeploy it on request in
-> about ten minutes with `scripts/deploy.py up`.
+> Built for the Fly.io Hack-mas hackathon.
+> [Watch the demo](https://drive.google.com/file/d/1iFUUkj8rdERBcHPLPMd2xODjODb__h0Y/view?usp=drive_link) ·
+> [Read the announcement on X](https://x.com/okgopika/status/2137829549953929284).
+> The video shows the workflow verified on Fly.io on December 28, 2026, with the Box connector and
+> Claude Code. The live demo is offline to avoid hosting costs. We can redeploy it on request.
 
 | Built with | Used for |
 | --- | --- |
@@ -65,8 +67,8 @@ sequenceDiagram
    only children's hospital in Leeds". Detection can miss a value, which is why the next step exists.
 3. **Approve.** The employee opens the vault's review page in their own browser, logged in with a
    one-time ticket. They see exactly what the AI will get, can edit it, and approve or reject it.
-   An output guard refuses an edit that would reveal a hidden value. **The guarantee:** the AI
-   receives exactly the text the employee approved, and nothing before that.
+   An output guard refuses an edit that would reveal a detected hidden value. The AI receives
+   exactly the text the employee approves, including any sensitive content still visible at approval.
 4. **Restore.** The AI answers about placeholders. The vault puts the real values back, and only
    the employee sees the result. Passwords stay hidden even there.
 5. **Destroy.** Finishing, rejecting or a 35 minute timeout deletes the vault. The broker keeps a
@@ -77,11 +79,11 @@ sequenceDiagram
 - **Isolation by the platform, not by promises.** Each vault is a separate Firecracker microVM
   with a `deny *` egress policy. Copies of the template inherit the policy at fork time, and the
   vault cannot remove it. We checked this on Fly.io: no request and no DNS query got out.
-- **The broker never reads the document.** It moves bytes from Box to a vault. Masking, review and
-  restoring all happen inside the vault.
-- **The AI tool gets placeholders only.** No MCP tool ever returns original or restored text, a
-  vault address, a token or a ticket.
-- **No outside model sees the document.** Both models run inside the sealed vault, offline.
+- **The broker forwards Box files as bytes.** Masking, review and restoration happen inside the vault.
+- **The AI tool receives the approved text.** It includes ordinary document text and placeholders
+  for detected sensitive values. The original document and restored answer are available in the
+  employee’s vault session.
+- **Detection runs offline.** Both detection models run inside the sealed vault.
 - **Narrow credentials.** The broker's Sprites token can only fork the template and manage Sprites
   named `bg-v-*`. The Box connector admits only the broker. Every vault gets its own random token.
 - **Built-in proof.** The review page has a "Test isolation" button: the vault tries to reach the
