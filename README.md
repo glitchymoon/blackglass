@@ -3,10 +3,10 @@
 **Review what an MCP-compatible AI tool receives from a confidential file.**
 
 Blackglass opens each document in its own sealed [Fly.io Sprite](https://fly.io/sprites), with
-internet access blocked by the host. It masks detected sensitive values and lets the employee review
-and edit the text before sharing it. The AI tool receives exactly the approved text. The vault
-restores names and other eligible values in the employee’s copy of the answer and is deleted when
-the review ends.
+internet access blocked by the host. The vault masks detected sensitive values and flags clues that
+could identify someone. The employee can edit the masked text, for example to make a flagged detail
+more general. The AI tool receives exactly what the employee approves. The vault restores names and
+other eligible values in the employee’s answer and is deleted when the review ends.
 
 > Built for the Fly.io Hack-mas hackathon.
 > [Try the live demo](https://bg-broker-canxm.sprites.app) ·
@@ -51,7 +51,7 @@ sequenceDiagram
     Note over V: hide values with rules + local models<br/>flag clues with Qwen3.5 4B, all offline
     B-->>AI: session ID and approval link (no text)
     E->>V: open the link, read and edit the exact text, approve
-    AI->>B: get_approved_context → the approved, masked text only
+    AI->>B: get_approved_context → the approved text, including edits
     AI->>B: submit_answer(answer about [COMPANY_1], [AMOUNT_1]…)
     B->>V: answer
     Note over V: put the real names back
@@ -67,9 +67,10 @@ sequenceDiagram
    `[AMOUNT_2]`. A local Qwen model flags clues that identify a client without naming it, like "the
    only children's hospital in Leeds". Detection can miss a value, which is why the next step exists.
 3. **Approve.** The employee opens the vault's review page in their own browser, logged in with a
-   one-time ticket. They see exactly what the AI will get, can edit it, and approve or reject it.
-   An output guard refuses an edit that would reveal a detected hidden value. The AI receives
-   exactly the text the employee approves, including any sensitive content still visible at approval.
+   one-time ticket. They can review the flagged clues and edit the text before approving or rejecting
+   it. Clues are advisory. An output guard refuses an edit that would reveal a detected hidden value.
+   The AI receives exactly the text the employee approves, including their edits and any sensitive
+   content still visible at approval.
 4. **Restore.** The AI answers about placeholders. The vault puts the real values back, and only
    the employee sees the result. Passwords stay hidden even there.
 5. **Destroy.** Finishing, rejecting or a 35 minute timeout deletes the vault. The broker keeps a
