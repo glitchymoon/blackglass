@@ -9,10 +9,11 @@ restores names and other eligible values in the employee’s copy of the answer 
 the review ends.
 
 > Built for the Fly.io Hack-mas hackathon.
-> [Watch the demo](https://drive.google.com/file/d/1iFUUkj8rdERBcHPLPMd2xODjODb__h0Y/view?usp=drive_link) ·
+> [Try the live demo](https://bg-broker-canxm.sprites.app) ·
+> [Watch the recording](https://drive.google.com/file/d/1iFUUkj8rdERBcHPLPMd2xODjODb__h0Y/view?usp=drive_link) ·
 > [Read the announcement on X](https://x.com/okgopika/status/2137829549953929284).
-> The video shows the workflow verified on Fly.io on December 28, 2026, with the Box connector and
-> Claude Code. The live demo is offline to avoid hosting costs. We can redeploy it on request.
+> Use made-up files in the live demo. The recording shows the full Box and Claude Code workflow
+> on Fly.io and is available if the live demo reaches its spending limit.
 
 | Built with | Used for |
 | --- | --- |
