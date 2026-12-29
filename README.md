@@ -117,12 +117,13 @@ just demo         # the whole flow, with stand-ins for Box and Fly.io
 
 `just demo` prints two ways in:
 
-- **The demo page**, at `http://localhost:21200`. No login or AI tool needed: try the made-up
-  contract or upload your own text. The answer there is written in advance.
+- **The demo page**, at the localhost URL printed by `just demo`. Try the made-up contract or
+  upload your own text. The page uses a prepared answer and requires no login or AI tool.
 - **Your own AI tool**, the real flow. For Claude Code:
 
   ```sh
-  claude mcp add --transport http blackglass http://localhost:21200/mcp \
+  DEMO_URL="http://localhost:PORT" # Replace with the URL printed by just demo
+  claude mcp add --transport http blackglass "$DEMO_URL/mcp" \
     --header "Authorization: Bearer <token printed by just demo>"
   ```
 
